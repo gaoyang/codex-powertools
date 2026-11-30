@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
-import { scan, localDay } from '../marketplace/plugins/powertools/history.mjs';
+import { activityReport } from './periods.mjs';
+import { scan } from '../marketplace/plugins/powertools/history.mjs';
 import { runOnCodexPages } from './cdp.mjs';
 
 // Runs in the Codex renderer. Pass only the aggregate fields displayed by the report.
@@ -82,96 +83,90 @@ function installSidebar(report) {
   for (const color of colors) add(scale, 'i', '').style.backgroundColor = color;
   add(scale, 'span', '多');
 
-  let selectedDay;
-  function renderCalendar(daily, start, last) {
+  let lastPeriod, selectedIndex;
+  function renderCalendar(id, cells, snapshot) {
     const calendar = $('.calendar');
+    const axis = $('.heat-axis');
     calendar.replaceChildren();
+    axis.replaceChildren();
+    const week = id === 'week';
+    const month = id === 'month';
+    const columns = week ? 24 : Math.ceil(cells.length / 6);
+    const step = week ? '1 小时' : month ? '4 小时' : '10 分钟';
+    $('#granularity').textContent = '每格 ' + step;
+    calendar.parentElement.style.setProperty('--columns', columns);
     const metric = $('#metric').value;
     const unit = $('#metric').selectedOptions[0].text;
-    const peak = Math.max(1, ...Array.from(daily.values(), day => day[metric]));
-    if (!daily.has(selectedDay)) selectedDay = last;
-    const offset = (start.getDay() + 6) % 7;
-    let index = offset;
-    let month;
-    let selectedCell;
-    function select(cell) {
-      selectedCell?.setAttribute('aria-pressed', 'false');
-      selectedCell = cell;
-      selectedDay = cell.dataset.day;
-      cell.setAttribute('aria-pressed', 'true');
-      $('#activity-day').textContent = selectedDay;
-      $('#activity-value').textContent = daily.get(selectedDay)[metric].toLocaleString('zh-CN') + ' ' + unit;
+    const peak = Math.max(1, ...cells.map(c => c[metric]));
+    if (lastPeriod !== id) {
+      selectedIndex = cells.findLastIndex(c => c.start <= snapshot && c.end > c.start);
+      lastPeriod = id;
     }
-    for (const [date, day] of daily) {
-      const row = index % 7 + 1;
-      const column = Math.floor(index / 7) + 1;
-      const cell = add(calendar, 'button', '');
-      cell.type = 'button';
-      cell.dataset.day = date;
-      cell.style.gridArea = row + ' / ' + column;
-      const value = day[metric];
-      const level = value ? Math.ceil(Math.sqrt(value / peak) * (colors.length - 1)) : 0;
-      cell.style.setProperty('--cell', colors[level]);
-      cell.title = date + ' · ' + value.toLocaleString('zh-CN') + ' ' + unit;
-      cell.setAttribute('aria-label', cell.title);
-      cell.setAttribute('aria-pressed', 'false');
-      cell.onfocus = cell.onpointerenter = cell.onclick = () => select(cell);
-      if (date === selectedDay) select(cell);
-      const currentMonth = Number(date.slice(5, 7));
-      // Label each week by its first in-range day; two adjacent months can share one column.
-      if ((row === 1 || index === offset) && month !== currentMonth) {
-        add(calendar, 'small', currentMonth + '月').style.gridColumn = column;
-        month = currentMonth;
+    let active;
+    function select(button, i) {
+      active?.setAttribute('aria-pressed', 'false');
+      active = button;
+      selectedIndex = i;
+      button.setAttribute('aria-pressed', 'true');
+      $('#activity-day').textContent = button.dataset.interval;
+      $('#activity-value').textContent = button.dataset.future === 'true' ? '尚未到达' : cells[i][metric].toLocaleString('zh-CN') + ' ' + unit;
+    }
+    const clock = t => new Date(t).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', ...(id === 'rolling' ? { second: '2-digit' } : {}) });
+    cells.forEach((c, i) => {
+      const column = week ? i % 24 : Math.floor(i / 6);
+      const row = week ? Math.floor(i / 24) : i % 6;
+      const button = add(calendar, 'button', '');
+      button.type = 'button';
+      button.style.gridArea = (row + 1) + ' / ' + (column + 1);
+      const startDate = localDate(new Date(c.start));
+      const endDate = localDate(new Date(c.end));
+      button.dataset.interval = startDate + ' ' + clock(c.start) + ' – ' + (endDate === startDate ? '' : endDate + ' ') + clock(c.end);
+      const future = c.start > snapshot;
+      button.dataset.future = String(future);
+      const n = c[metric];
+      const level = n ? Math.ceil(Math.sqrt(n / peak) * (colors.length - 1)) : 0;
+      button.style.setProperty('--cell', colors[level]);
+      button.title = button.dataset.interval + ' · ' + (future ? '尚未到达' : n.toLocaleString('zh-CN') + ' ' + unit);
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', 'false');
+      button.onclick = button.onfocus = button.onpointerenter = () => select(button, i);
+      if (i === selectedIndex) select(button, i);
+      if (row === 0 && (column % (month ? 5 : 4) === 0 || column === columns - 1)) {
+        const tick = month ? (column + 1) + '日' : clock(c.start).slice(0, 5);
+        add(axis, 'small', tick).style.gridColumn = column + 1;
       }
-      index++;
-    }
+    });
+    const labels = $('.heat-rows');
+    labels.replaceChildren();
+    const rowLabels = week ? [...'一二三四五六日'].map(d => '周' + d)
+      : month ? ['00时','04时','08时','12时','16时','20时'] : ['+00分','+10分','+20分','+30分','+40分','+50分'];
+    for (const label of rowLabels) add(labels, 'small', label);
   }
   function render() {
-    const end = new Date(report.generatedAt);
     const period = $('#period').value;
-    const days = period === 'today' ? 1 : period === 'week' ? (end.getDay() + 6) % 7 + 1 : 30;
-    const start = new Date(end);
-    start.setDate(end.getDate() - days + 1);
-    const first = localDate(start);
-    const last = localDate(end);
-    $('#dates').textContent = first + ' — ' + last;
-    const aggregates = () => ({ responses: 0, tokens: 0, cached: 0, input: 0, output: 0 });
-    const totals = aggregates();
-    const daily = new Map();
-    for (let i = 0; i < days; i++) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + i);
-      daily.set(localDate(date), aggregates());
-    }
-    const hourly = Array.from({ length: 24 }, aggregates);
-    const models = new Map();
-    for (const b of report.buckets) {
-      const day = daily.get(b.day);
-      if (!day) continue;
-      for (const stat of Object.keys(totals)) {
-        totals[stat] += b[stat];
-        day[stat] += b[stat];
-        hourly[b.hour][stat] += b[stat];
-      }
-      models.set(b.model, (models.get(b.model) || 0) + b.tokens);
-    }
-    const series = days === 1 ? hourly : [...daily.values()];
+    const { cells, totals, models } = report.periods[period];
+    const start = cells[0].start, end = cells.at(-1).end;
+    $('#dates').textContent = period === 'rolling' ? formatTime(start) + ' — ' + formatTime(end)
+      : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
+    const snapshot = Date.parse(report.generatedAt);
+    const series = cells.filter(c => c.start <= snapshot);
+    if (series.length === 1) series.push(series[0]);
     $('.grid').replaceChildren();
     tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses));
     tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens));
     const rate = s => s.input ? 100 * s.cached / s.input : 0;
     tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate));
-    renderCalendar(daily, start, last);
+    renderCalendar(period, cells, snapshot);
     const list = $('#models .items');
     list.replaceChildren();
-    for (const [model, tokens] of [...models].sort((a, b) => b[1] - a[1])) {
+    for (const [model, tokens] of models) {
       const item = add(list, 'div', '', 'model');
       const row = add(item, 'div', '', 'row');
       add(row, 'b', model);
       add(row, 'span', compact.format(tokens) + ' Tokens');
       progress(item, tokens, totals.tokens, model);
     }
-    if (!models.size) add(list, 'small', '这段时间没有模型用量记录。');
+    if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
   }
   for (const w of [report.quota?.primary, report.quota?.secondary].filter(Boolean)) {
     const card = add($('#quota .items'), 'div', '', 'quota');
@@ -260,22 +255,10 @@ async function main() {
   const { values } = parseArgs({ options: { port: { type: 'string' }, home: { type: 'string' }, remove: { type: 'boolean' } } });
   let report = null;
   if (!values.remove) {
-    const buckets = new Map();
-    const result = await scan({ days: 30, home: values.home, onUsage({ time, u, model, legacy }) {
-      const date = new Date(time);
-      const day = localDay(date);
-      const hour = date.getHours();
-      const key = JSON.stringify([day, hour, model]);
-      const bucket = buckets.get(key) ?? { day, hour, model: model || '未知模型',
-        tokens: 0, responses: 0, input: 0, output: 0, cached: 0 };
-      bucket.tokens += u.total_tokens;
-      bucket.responses += legacy ? 0 : 1;
-      bucket.input += u.input_tokens;
-      bucket.output += u.output_tokens;
-      bucket.cached += u.cached_input_tokens;
-      buckets.set(key, bucket);
-    } });
-    report = { quota: result.quota, generatedAt: result.generatedAt, buckets: [...buckets.values()],
+    const now = new Date();
+    const activity = activityReport(now);
+    const result = await scan({ days: 31, now, home: values.home, onUsage: activity.addRecord });
+    report = { quota: result.quota, generatedAt: result.generatedAt, periods: activity.serialize(),
       partial: Object.values(result.issues).some(Boolean),
       template: await readFile(new URL('./overview.html', import.meta.url), 'utf8') };
 
