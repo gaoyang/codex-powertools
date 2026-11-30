@@ -1,10 +1,20 @@
 # Codex Powertools
 
-在 Codex 中查看本机 Token 用量、输入缓存命中率和最近的额度采样，也可以按关键词找回历史会话。项目提供本地 marketplace 插件、命令行和独立 HTML 报告。设计参考了 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)。
+在 Codex 中查看本机 Token 用量、输入缓存命中率和最近的额度采样，也可以按关键词找回历史会话。项目提供 CDP 桌面工作区、本地 marketplace 插件、命令行和独立 HTML 报告。设计参考了 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)。
 
-## 直接使用
+## 快速开始
 
-需要 Node.js 22 或更高版本。在仓库根目录运行即可，项目只使用 Node.js 标准库。
+需要 Node.js 22 或更高版本。在 macOS 的仓库目录运行以下命令可打开独立桌面窗口。
+
+```sh
+npm run desktop:preview
+```
+
+如出现登录页，先完成客户端登录并进入 Codex 工作区。打开左侧栏的仪表盘图标，进入「设置」即可调节输入框和侧栏流光。接入已开启调试端口的现有窗口见下方「桌面工作区」。
+
+## 命令行和独立报告
+
+在仓库根目录运行即可，项目只使用 Node.js 标准库。
 
 ```sh
 npm run stats -- --days 7
@@ -44,55 +54,52 @@ codex plugin marketplace remove gaoyang-powertools
 - 默认只读扫描 Codex 用户目录中的 sessions、archived_sessions 和 session_index.jsonl。CLI 支持通过 `--home DIR` 指定数据目录。每次刷新重新扫描，耗时随历史大小增加。
 - 新版逐次记录按所属会话和响应 ID 去重。旧格式使用累计值的正向增量。旧分支的累计快照可能继承父会话，工具跳过这些快照并提示，所以部分旧分支的实际用量可能更高。
 - 输入缓存命中率等于缓存输入 Tokens 除以输入 Tokens。搜索和日期范围按本机记录计算，统计无法覆盖其他设备或已删除的会话。
-- 额度取最近一次带窗口数据的日志快照，可能已经跨过重置时间。最近请求的 Tokens 与模型上下文窗口分别展示。日志不足时以空状态呈现。
+- CLI 和独立报告的额度取最近一次带窗口数据的日志快照，可能已经跨过重置时间。最近请求的 Tokens 与模型上下文窗口分别展示。日志不足时以空状态呈现。
 
-## 桌面功能边界
+## 桌面工作区
 
-用量面板通过插件机制和本地报告提供。输入框边框实验支持在 macOS 桌面版 26.1120.50957 上通过 CDP 挂载。输入框内的用量挂件、侧栏样式、原位编辑重发、实时生成速度、多账号切换和跨设备同步均未实现。当前桌面版本能否通过受支持的扩展接口定制原生输入框和侧栏仍待验证。服务端额度和模型上下文上限由服务端控制。
+CDP 客户端连接本机回环地址，只挂载在 `app://-/` 应用页面。在 macOS 桌面版 26.1120.50957 上验证。左侧导航栏的仪表盘图标打开 Powertools，返回箭头或 Esc 回到原工作区。
 
-### 输入框边框实验
+| 页面 | 功能 |
+| --- | --- |
+| 概览 | 默认显示本轮周额度内的用量，有效周重置时间缺失时显示本周。也可选择今天、近 24 小时或本月。查看请求数、Tokens、缓存命中率、分时热力图、模型分布、项目用量和模型明细。 |
+| 请求 | 浏览近 31 天带响应 ID 的记录。可搜索请求 ID、模型、会话或项目，按模型、会话和缓存骤降筛选。每页 50 条，数字采用 Codex 的输入含缓存口径。 |
+| 额度 | 按日志中的限额 ID 展示最近一次采样的各个窗口，显示剩余比例、重置时间和已过期状态。 |
+| 设置 | 开关输入框和侧栏流光，独立调速（0.25–2×），选择 Codex 主题色、Gemini、极光、炫彩、霓虹、额度色，或编辑三个自定义色标。侧栏可跟随输入框，并支持底部扫光、内发光脉冲和外光晕脉冲。 |
 
-在 macOS 终端启动独立测试窗口。该窗口使用临时数据目录和系统分配的本机调试端口。调试端口允许本机程序控制测试窗口，使用完可关闭测试进程。
+流光由 Codex 的工作状态触发。设置内的样例会即时响应改色，点击「在工作区预览」还可在空闲状态试用。偏好保存在当前客户端配置中，同一配置下的窗口同步；强制预览只在当前页面有效。系统启用减少动态效果时，边缘保持静态。
 
-```zsh
-probe=$(mktemp -d)
-mkdir "$probe/profile" "$probe/codex"
-CODEX_HOME="$probe/codex" CODEX_ELECTRON_USER_DATA_PATH="$probe/profile" \
-  /Applications/ChatGPT.app/Contents/MacOS/ChatGPT \
-  --user-data-dir="$probe/profile" --remote-debugging-address=127.0.0.1 \
-  --remote-debugging-port=0 >"$probe/startup.log" 2>&1 &
-probe_pid=$!
-```
+### 接入已开启 CDP 的日常窗口
 
-等窗口出现后，在同一个终端、仓库根目录运行：
-
-```zsh
-port=$(head -n 1 "$probe/profile/DevToolsActivePort")
-npm run border -- --port "$port"
-```
-
-实验为该实例的 Codex 页面添加亮青色 3px 内侧轮廓，使用编辑器专用的 DOM 标记定位。命令会报告可见输入区域数量并核对计算样式。页面内切换会话会继续匹配，整页重载后需再次运行。若日常实例已开启 CDP，也可传入其本机端口。
-
-```zsh
-npm run border -- --port "$port" --remove
-kill "$probe_pid"
-```
-
-### 左侧栏与用量看板
-
-在上面的 CDP 测试窗口启动后，运行：
+如果已经有本机 CDP 端口，可直接运行下方挂载命令。要在 macOS 日常配置上启用本机端口，先从应用菜单完整退出 ChatGPT，再从终端启动桌面应用。
 
 ```sh
-npm run sidebar -- --port "$port"
+open -a /Applications/ChatGPT.app --args --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222
 ```
 
-点击最左侧竖向图标栏中四格图标下方的仪表盘图标，即可打开 **Codex Powertools**。看板占据整个右侧工作区，左侧导航仍可使用。点击「返回工作区」即可回到原来的编辑器。
-
-看板使用挂载命令所在环境的 Codex 日志。可切换今天、近 24 小时、本周（周一开始）和本月，查看已记录响应数、Token、输入缓存命中率、分时热力图和模型用量分布。响应数只计有响应 ID 的记录，旧版累计记录仍计入 Token。热力图铺满整个所选时段。今天从本地零点开始，近 24 小时从快照时刻向前推算，两者每格 10 分钟。本周每格 1 小时，本月每格 4 小时。空心格表示未来时段。可切换 Tokens 和已记录响应，悬停或聚焦方格可查看对应时段的数值。额度页展示最新日志采样的剩余比例及重置时间。可用 `--home DIR` 选择其他数据目录。重复运行命令会更新快照，页面重载后也可用同一命令重新挂载。运行以下命令可单独移除侧栏入口和报表：
+调试端口允许本机程序控制这个实例。进入 Codex 工作区后，在仓库根目录运行以下命令。若实例使用其他端口，将 9222 换成实际值。
 
 ```sh
-npm run sidebar -- --port "$port" --remove
+npm run desktop -- --port 9222
 ```
+
+每 30 秒从本机日志更新面板。进程缓存已经解析的文件，修改过的文件在下次扫描时重读。窗口整页重载后会自动重新挂载。可用 `--home DIR` 指定统计数据目录。只需挂载一次时使用 `npm run sidebar -- --port 9222`。先停止常驻命令，再运行以下命令可移除本次挂载的入口和流光。
+
+```sh
+npm run sidebar -- --port 9222 --remove
+```
+
+### macOS 独立预览
+
+```sh
+npm run desktop:preview
+```
+
+预览命令启动本机 `/Applications/ChatGPT.app`，使用独立的临时 Electron 配置、Codex 工作目录和随机本机调试端口。面板读取运行命令时的 Codex 日志目录，也支持 `-- --home DIR`。按 Ctrl+C 关闭预览及统计进程。临时配置目录会打印在终端，再次启动会创建新配置。
+
+### 参考实现
+
+输入框复用了 Agy 的 WebGL 边缘着色器，侧栏复用了扫光遮罩、三光斑脉冲与色板参数。宿主定位、运行状态识别、用量适配和设置存储按 Codex 实现。参考版本为 [Agy Powertools 的 7614efa 提交](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa)，保留了[上游 MIT 许可证](desktop/vendor/agy/LICENSE)。
 
 ## 验证
 
