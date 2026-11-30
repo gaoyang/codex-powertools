@@ -44,9 +44,9 @@ function installSidebar(report) {
     bar.style.cssText = 'background:currentColor;border-radius:2px;width:4px;height:' + height + 'px';
     icon.append(bar);
   }
-  const label = document.createElement('span');
-  label.textContent = name;
-  entry.append(icon, label);
+  entry.append(icon);
+  entry.className = 'focus-visible:outline-2 hover:bg-token-list-hover';
+  entry.style.cssText = 'display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;padding:0;color:var(--color-text-secondary,inherit);border:0;border-radius:8px;cursor:pointer;-webkit-app-region:no-drag';
   entry.onclick = () => { if (!dialog.open) dialog.showModal(); };
   view.querySelector('button').onclick = () => dialog.close();
   dialog.onclose = () => entry.focus({ preventScroll: true });
@@ -85,39 +85,24 @@ function installSidebar(report) {
     '报表生成于 ' + formatTime(report.generatedAt) + (report.partial ? ' · 部分记录已跳过' : '');
 
   let frame = 0;
-  let sidebar;
-  const resize = new ResizeObserver(schedule);
   function mount() {
     frame = 0;
-    const panel = document.querySelector('[data-sidebar-navigation-root] [data-slate-sidebar-content]');
-    if (sidebar !== panel) {
-      resize.disconnect();
-      sidebar = panel;
-      if (panel) resize.observe(panel);
-    }
-    const wide = panel && panel.getBoundingClientRect().width > 140 && panel.checkVisibility() &&
-      panel.getBoundingClientRect().right > 100 && !panel.closest('[inert],[aria-hidden="true"]');
-    const rail = document.querySelector('[data-app-navigation-rail] [data-sidebar-destination="builtin:space"]');
-    const parent = wide ? panel : rail?.parentElement;
-    if (!parent) { entry.remove(); return; }
-    if (entry.parentElement === parent) return;
-    entry.className = 'focus-visible:outline-2 hover:bg-token-list-hover';
-    entry.style.cssText = 'display:flex;align-items:center;gap:9px;flex:none;color:inherit;background-color:transparent;border:0;border-radius:8px;cursor:pointer;font:inherit;-webkit-app-region:no-drag;' +
-      (wide ? 'margin:4px 8px 8px;padding:8px 10px;text-align:left' : 'width:36px;height:36px;justify-content:center');
-    label.hidden = !wide;
-    if (wide) parent.append(entry);
-    else rail.after(entry);
+    const rail = document.querySelector('[data-app-navigation-rail]');
+    const anchor = rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
+      ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
+      ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
+    if (!anchor) { entry.remove(); return; }
+    if (anchor.nextElementSibling !== entry) anchor.after(entry);
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(mount); }
   document.body.append(host);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-app-shell-sidebar-open'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination'] });
   mount();
   window[key] = {
     isOpen: () => dialog.open,
     dispose() {
       observer.disconnect();
-      resize.disconnect();
       cancelAnimationFrame(frame);
       if (dialog.open) dialog.close();
       host.remove();
