@@ -69,7 +69,7 @@ function messageText(row) {
   return '';
 }
 
-export async function scan({ home = defaultHome(), query = '', days = 0, now = new Date(), onUsage } = {}) {
+export async function scan({ home = defaultHome(), query = '', days = 0, now = new Date(), onUsage, onQuota } = {}) {
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
   await lines(path.join(home, 'session_index.jsonl'), e => {
@@ -114,14 +114,18 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
           modern = true;
           if (!seenResponses.has(p.response_id)) {
             seenResponses.add(p.response_id);
-            records.push({ time, u, model: typeof p.model === 'string' ? p.model : s.model });
+            records.push({ time, u, responseId: p.response_id, model: typeof p.model === 'string' ? p.model : s.model });
           }
           return;
         }
         if (row.type !== 'event_msg' || p.type !== 'token_count') return;
         const lim = p.rate_limits;
-        if (lim && (!quota || time > Date.parse(quota.at)) && (windowInfo(lim.primary) || windowInfo(lim.secondary)))
-          quota = { at: row.timestamp, limitId: lim.limit_id ?? null, primary: windowInfo(lim.primary), secondary: windowInfo(lim.secondary) };
+        if (lim && time <= now.getTime() && (windowInfo(lim.primary) || windowInfo(lim.secondary))) {
+          const sample = { at: row.timestamp, limitId: lim.limit_id ?? null,
+            primary: windowInfo(lim.primary), secondary: windowInfo(lim.secondary) };
+          onQuota?.(sample);
+          if (!quota || time > Date.parse(quota.at)) quota = sample;
+        }
         const last = usage(p.info?.last_token_usage);
         if (last) s.lastContext = { lastTokens: last.total_tokens, window: p.info.model_context_window ?? null };
         const cumulative = usage(p.info?.total_token_usage);
@@ -141,7 +145,7 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
       s.match = !needle || match || [s.id, s.title, s.project, s.model].some(v => v.toLocaleLowerCase().includes(needle));
       for (const record of records) {
         if (days && record.time < cutoff.getTime()) continue;
-        onUsage?.(record);
+        onUsage?.(record, s);
         add(s.usage, record.u);
         if (!record.legacy) s.responses++;
         add(totals, record.u);
