@@ -2,15 +2,15 @@ import { basename } from 'node:path';
 import { scan } from '../marketplace/plugins/powertools/history.mjs';
 import { activityReport } from './periods.mjs';
 
-export async function buildReport({ home, now = new Date() } = {}) {
-  const activity = activityReport(now);
+export async function buildReport({ home, now = new Date(), cache } = {}) {
+  const usage = [];
   const requests = [];
   const threads = new Map();
   const limits = new Map();
   const result = await scan({
-    home, days: 31, now,
+    home, days: 31, now, cache,
     onUsage(record, session) {
-      activity.addRecord(record);
+      usage.push([record, session.project]);
       if (record.legacy || record.time > +now) return;
       threads.set(session.id, { id: session.id, title: session.title, project: basename(session.project) });
       const { time, responseId, model, u } = record;
@@ -22,6 +22,10 @@ export async function buildReport({ home, now = new Date() } = {}) {
       if (!limits.has(key) || Date.parse(sample.at) > Date.parse(limits.get(key).at)) limits.set(key, sample);
     }
   });
+  const quota = limits.get('codex') || result.quota;
+  const weekly = [quota?.primary, quota?.secondary].find(w => w?.minutes === 10080);
+  const activity = activityReport(now, weekly?.resetsAt * 1000);
+  for (const [record,project] of usage) activity.addRecord(record, project);
   requests.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
   // Compare consecutive samples from the same chat and model, using cache-inclusive Codex input.
   const previous = new Map();
@@ -35,7 +39,18 @@ export async function buildReport({ home, now = new Date() } = {}) {
     }
     if (row.input >= 2000) previous.set(key, row);
   }
-  return { quota: result.quota, limits: [...limits.values()].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)),
-    generatedAt: result.generatedAt, periods: activity.serialize(), requests: requests.reverse(),
+  const periods = activity.serialize();
+  const paths = [...new Set(usage.map(([,project]) => project).filter(Boolean))];
+  const names = new Map(paths.map(path => {
+    const parts = path.split(/[\\/]/).filter(Boolean);
+    let label = parts.pop() || path;
+    while (parts.length && paths.some(other => other !== path && (other === label || other.endsWith('/'+label) || other.endsWith('\\'+label)))) label = parts.pop() + '/' + label;
+    return [path,label];
+  }));
+  for (const range of Object.values(periods)) {
+    range.projects = range.projects.map(([path,stats]) => [names.get(path) || '未知项目',stats]);
+  }
+  return { quota, limits: [...limits.values()].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)),
+    generatedAt: result.generatedAt, periods, requests: requests.reverse(),
     threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
 }

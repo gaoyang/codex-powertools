@@ -118,7 +118,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const axis = $('.heat-axis');
     calendar.replaceChildren();
     axis.replaceChildren();
-    const week = id === 'week';
+    const week = id === 'week' || id === 'quotaWeek';
     const month = id === 'month';
     const columns = week ? 24 : Math.ceil(cells.length / 6);
     const step = week ? '1 小时' : month ? '4 小时' : '10 分钟';
@@ -167,15 +167,23 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     });
     const labels = $('.heat-rows');
     labels.replaceChildren();
-    const rowLabels = week ? [...'一二三四五六日'].map(d => '周' + d)
+    const rowLabels = id === 'quotaWeek' ? cells.filter((_,i) => i % 24 === 0).map(c => new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}))
+      : week ? [...'一二三四五六日'].map(d => '周' + d)
       : month ? ['00时','04时','08时','12时','16时','20时'] : ['+00分','+10分','+20分','+30分','+40分','+50分'];
     for (const label of rowLabels) add(labels, 'small', label);
   }
+  const quotaOption = $('#period option[value="quotaWeek"]');
+  function updatePeriods(initial = false) {
+    quotaOption.hidden = !report.periods.quotaWeek;
+    if (initial && !quotaOption.hidden) $('#period').value = 'quotaWeek';
+    if (quotaOption.hidden && $('#period').value === 'quotaWeek') $('#period').value = 'week';
+  }
+  updatePeriods(true);
   function render() {
     const period = $('#period').value;
-    const { cells, totals, models } = report.periods[period];
+    const { cells, totals, models, projects, modelStats } = report.periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
-    $('#dates').textContent = period === 'rolling' ? formatTime(start) + ' — ' + formatTime(end)
+    $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
       : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
     const snapshot = Date.parse(report.generatedAt);
     const series = cells.filter(c => c.start <= snapshot);
@@ -206,6 +214,28 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }
     ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
     if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
+    const projectList = $('#project-usage .items');
+    projectList.replaceChildren();
+    for (const [name, stats] of projects) {
+      const item = add(projectList,'div','','project');
+      const row = add(item,'div','','row');
+      add(row,'span',name);
+      add(row,'small',compact.format(stats.tokens) + ' Tokens');
+      const bar = add(item,'progress','');
+      bar.max = totals.tokens || 1;
+      bar.value = stats.tokens;
+      bar.setAttribute('aria-label',name + ' Token 占比');
+    }
+    if (!projects.length) add(projectList,'small','这段时间没有项目用量记录。');
+    const body = $('#model-stats tbody');
+    body.replaceChildren();
+    for (const [name, stats] of modelStats) {
+      const row = add(body,'tr','');
+      add(row,'td',name);
+      for (const n of [stats.responses, compact.format(stats.input), stats.input ? rate(stats).toFixed(1)+'%' : '—',
+        compact.format(stats.output), compact.format(stats.tokens)]) add(row,'td',n,'numeric');
+    }
+    $('#model-stats').hidden = !modelStats.length;
   }
   $('#back').append(glyph('m10 6-6 6 6 6 M4 12h15'));
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
@@ -213,6 +243,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram);
   let tab = 'overview';
   function selectTab(next) {
+    if (tab !== next) host.scrollTop = 0;
     tab = next;
     for (const button of view.querySelectorAll('[data-tab]')) {
       const selected = button.dataset.tab === tab;
@@ -278,6 +309,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     visible: () => entry.getBoundingClientRect().width > 0,
     update(next) {
       report = next;
+      updatePeriods();
       records.update(next);
       appearance.setQuota(next.quota);
       selectTab(tab);

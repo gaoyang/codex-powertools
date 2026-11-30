@@ -78,3 +78,20 @@ test('visible message search, escaped titles and MCP handshake and tools', async
   assert.match(replies[4].result.contents[0].text, /ui\/initialize/);
   assert.equal(replies[5].error.code, -32602);
 });
+
+test('watch cache follows edits, index renames and file removal between snapshots', async t => {
+  const home = await fixture(t);
+  const cache = new Map();
+  const file = await session(home,id,[meta(id),record(id,'a',12)]);
+  const read = () => scan({ home, cache });
+  assert.equal((await read()).totals.total_tokens,12);
+  const original = cache.get(file);
+  await writeFile(path.join(home,'session_index.jsonl'),JSON.stringify({ id, thread_name:'Renamed' }));
+  assert.equal((await read()).sessions[0].title,'Renamed');
+  assert.equal(cache.get(file),original);
+  await session(home,id,[meta(id),record(id,'b',99)]);
+  assert.equal((await read()).totals.total_tokens,99);
+  await rm(file);
+  assert.equal((await read()).sessions.length,0);
+  assert.equal(cache.size,0);
+});

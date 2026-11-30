@@ -92,8 +92,11 @@ export function mountComposerBeam(root, createProgram) {
     });
     wake();
   }
-  canvas.addEventListener('webglcontextlost', () => { program = null; update(colors, speed, dark); });
+  function lostContext() { program = null; update(colors, speed, dark); }
+  canvas.addEventListener('webglcontextlost', lostContext);
   return { update, dispose() {
+    visible = false;
+    canvas.removeEventListener('webglcontextlost', lostContext);
     visibility.disconnect();
     size.disconnect();
     cancelAnimationFrame(frame);

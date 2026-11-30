@@ -21,20 +21,23 @@ async function main() {
     .map(file => readFile(new URL(file,import.meta.url),'utf8')));
   const instance = randomUUID();
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram];
-  let status = '';
+  const cache = values.watch ? new Map() : undefined;
+  let status = '', report;
   do {
+    let interval = 30000;
     try {
-      const report = await buildReport({ home:values.home });
+      if (!report || Date.now() - Date.parse(report.generatedAt) >= 30000) report = await buildReport({ home:values.home, cache });
       const results = await runOnCodexPages(values.port,installSidebar,{ instance, template, beamCss, report },helpers);
       const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';
       if (message !== status) console.log(message);
       status = message;
     } catch (err) {
       if (!values.watch) throw err;
-      if (status !== err.message) console.error(err.message + ' · 30 秒后重试');
+      interval = 2000;
+      if (status !== err.message) console.error(err.message + ' · 等待重新连接');
       status = err.message;
     }
-    if (values.watch) await delay(30000);
+    if (values.watch) await delay(interval);
   } while (values.watch);
 }
 main().catch(err => { console.error(err.message); process.exitCode = 1; });

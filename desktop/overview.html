@@ -72,6 +72,9 @@ article { margin-top:14px }
 .model b::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--dot) }
 .model .row { gap:6px; font-size:12px }
 .model .row span { white-space:nowrap }
+.project + .project {margin-top:12px}
+.project .row {font-size:12px}
+.project progress {height:4px}
 .model small { display:block; margin-left:13px; font-size:10px }
 .quota + .quota { margin-top:13px }
 .quota b { font-size:13px; font-weight:510 }
@@ -111,6 +114,9 @@ nav button[aria-pressed=true] {background:var(--base);box-shadow:0 1px 3px #0002
 .search input {width:100%;border:none;outline:none;background:transparent;color:var(--text);font:inherit}
 .toolbar select {max-width:min(240px,100%);font-size:12px}
 .table-wrap {overflow:auto}
+#requests .table-wrap {max-height:clamp(240px,62vh,800px)}
+#requests th {position:sticky;top:0;z-index:1}
+@container(max-width:365px){nav{flex-wrap:wrap}.headingActions{gap:4px}nav button{padding:4px 8px}}
 table {width:100%;border-collapse:collapse;text-align:left;font-size:12px}
 th,td {padding:10px 13px;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:450}
 th {font-size:11px;color:var(--muted);background:var(--raised)}
@@ -159,10 +165,11 @@ input[type=search]:focus-visible {outline:0}
     <div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav><button id="back" aria-label="返回工作区" title="返回工作区 (Esc)"></button></div>
   </header>
   <section id="overview">
-<div class="filters"><select id="period" aria-label="统计时段"><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option></select><small id="dates"></small></div>
+<div class="filters"><select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option></select><small id="dates"></small></div>
 <div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
 <article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
-
+    <article id="project-usage"><div class="sectionhead"><h2>项目用量</h2><small>按 Tokens 排序</small></div><div class="items"></div></article>
+    <article id="model-stats"><div class="sectionhead"><h2>模型数据</h2></div><div class="table-wrap"><table><thead><tr><th>模型</th><th class="numeric">请求次数</th><th class="numeric">输入</th><th class="numeric">缓存命中</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div></article>
   </section>
   <section id="requests" aria-label="请求记录" hidden>
     <div class="toolbar">

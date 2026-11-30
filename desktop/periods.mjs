@@ -2,7 +2,7 @@
 const minute = 60_000;
 const counts = () => ({ tokens: 0, responses: 0, input: 0, output: 0, cached: 0 });
 
-export function activityReport(now) {
+export function activityReport(now, weeklyResetMs) {
   const snapshot = now.getTime();
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
@@ -12,7 +12,7 @@ export function activityReport(now) {
   const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   function period(edges) {
     return { cells: edges.slice(1).map((end, i) => ({ start: edges[i], end, ...counts() })),
-      totals: counts(), models: new Map() };
+      totals: counts(), models: new Map(), projects: new Map() };
   }
   function tenMinutes(start, end) {
     const edges = [];
@@ -25,10 +25,14 @@ export function activityReport(now) {
     week: period(Array.from({ length: 169 }, (_, i) => boundary(monday + Math.floor(i / 24), i % 24))),
     month: period(Array.from({ length: monthDays * 6 + 1 }, (_, i) => boundary(1 + Math.floor(i / 6), i % 6 * 4)))
   };
-  function addRecord({ time, u, model, legacy }) {
+  const weekMs = 7 * 1440 * minute;
+  if (weeklyResetMs > snapshot && weeklyResetMs - weekMs <= snapshot) {
+    periods.quotaWeek = period(Array.from({ length:169 }, (_,i) => weeklyResetMs - weekMs + i * 60 * minute));
+  }
+  function addRecord({ time, u, model, legacy }, project = '') {
     if (time > snapshot) return;
     for (const [id, range] of Object.entries(periods)) {
-      const { cells, totals, models } = range;
+      const { cells, totals, models, projects } = range;
       if (time < cells[0].start || time > cells.at(-1).end) continue;
       // Half-open bins, with the exact snapshot included in the last rolling bin.
       let lo = 0, hi = cells.length - 1;
@@ -39,20 +43,25 @@ export function activityReport(now) {
       }
       const cell = cells[lo];
       if (time >= cell.end && id !== 'rolling') continue;
-      for (const target of [cell, totals]) {
+      const name = model || '未知模型';
+      if (!models.has(name)) models.set(name, counts());
+      if (!projects.has(project)) projects.set(project, counts());
+      for (const target of [cell, totals, models.get(name), projects.get(project)]) {
         target.tokens += u.total_tokens;
         target.responses += legacy ? 0 : 1;
         target.input += u.input_tokens;
         target.output += u.output_tokens;
         target.cached += u.cached_input_tokens;
       }
-      const name = model || '未知模型';
-      models.set(name, (models.get(name) || 0) + u.total_tokens);
     }
   }
   function serialize() {
-    return Object.fromEntries(Object.entries(periods).map(([id, range]) =>
-      [id, { ...range, models: [...range.models].sort((a, b) => b[1] - a[1]) }]));
+    const ranked = map => [...map].sort((a,b) => b[1].tokens - a[1].tokens);
+    return Object.fromEntries(Object.entries(periods).map(([id, range]) => {
+      const modelStats = ranked(range.models);
+      return [id, { cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
+        modelStats, projects:ranked(range.projects) }];
+    }));
   }
   return { addRecord, serialize };
 }
