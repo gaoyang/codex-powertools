@@ -1,20 +1,27 @@
 <style>
 :host {
-  --base:#101113; --surface:#18191d; --raised:#202126; --line:#2b2d34;
-  --text:#f2f3f5; --muted:#a2a4af; --idle:#34363e; --blue:#6ba6ff;
-  --violet:#ac99ff; --mint:#68cabc;
+  color-scheme:inherit;
+  --base:var(--color-token-main-surface-primary,light-dark(#fff,#151515));
+  --text:var(--color-token-text-primary,light-dark(#222,#f1f1f1));
+  --muted:var(--color-token-text-secondary,light-dark(#666970,#a7a7ae));
+  --surface:color-mix(in srgb,var(--base) 98%,var(--text));
+  --raised:color-mix(in srgb,var(--base) 94%,var(--text));
+  --line:color-mix(in srgb,var(--text) 12%,var(--base));
+  --idle:color-mix(in srgb,var(--text) 17%,var(--base));
+  --blue:var(--color-token-focus-border,light-dark(#286bce,#79acfa));
+  --violet:light-dark(#8266b3,#b19bdc); --mint:light-dark(#267e70,#78b6a7);
   display:block; position:relative; flex:1 1 0; min-width:0; min-height:0; height:100%; overflow:auto;
-  background:var(--base); color:var(--text); color-scheme:dark; container-type:inline-size;
+  background:var(--base); color:var(--text); container-type:inline-size;
   font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
   font-variant-numeric:tabular-nums; isolation:isolate;
 }
 * { box-sizing:border-box }
-main { max-width:1400px; margin:auto; padding:44px clamp(18px,3.2vw,52px) 32px }
+main { max-width:1180px; margin:auto; padding:44px clamp(18px,3.2vw,52px) 32px }
 header,.brand,.headingActions,nav,.filters,.sectionhead,.row,.tile-head,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
 header,.sectionhead,.row,.tile-head { justify-content:space-between }
 header,.headingActions,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
 h1,h2,h3,p { margin:0 }
-h1 { font-size:clamp(22px,2.5vw,31px); font-weight:670; letter-spacing:-.045em }
+h1 { font-size:clamp(21px,2vw,26px); font-weight:670; letter-spacing:-.045em }
 h1:focus { outline:none }
 h2 { font-size:16px; font-weight:640; letter-spacing:-.025em }
 h3,small,footer,time { color:var(--muted) }
@@ -35,7 +42,7 @@ button:focus-visible,select:focus-visible { outline:2px solid var(--blue); outli
 select { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:5px 8px }
 #metric { font-size:12px }
 .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
-.tile,article { border:1px solid var(--line); border-radius:15px; background:var(--surface); padding:19px 21px }
+.tile,article { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:19px 21px }
 .tile { overflow:hidden; background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 3%,var(--surface)),var(--surface) 80%) }
 .tile strong { display:block; font-size:clamp(27px,3.05vw,43px); font-weight:650; letter-spacing:-.055em; margin:8px 0 2px; line-height:1.14 }
 .tile small { display:block }
@@ -55,8 +62,6 @@ article { margin-top:14px }
 .activity-detail output { font-size:12px; font-weight:600 }
 .scale { gap:4px; color:var(--muted); font-size:11px; margin-left:auto }
 .scale i { width:10px; height:10px; border-radius:3px }
-.breakdown { display:grid; grid-template-columns:1fr 1fr; gap:14px }
-.breakdown:has([hidden]:is(#models,#quota)) { grid-template-columns:1fr }
 .model-content { display:flex; align-items:center; gap:clamp(12px,2vw,32px) }
 .model-content .items { flex:1; min-width:0 }
 #model-ring { width:94px; aspect-ratio:1; flex:none; border-radius:50%; padding:8px }
@@ -77,17 +82,121 @@ progress::-webkit-progress-bar { background:var(--idle) }
 progress::-webkit-progress-value { background:var(--blue); border-radius:5px }
 footer { font-size:11px; margin-top:16px }
 [hidden] { display:none!important }
-@container (max-width:780px) { .breakdown { grid-template-columns:1fr } }
 @container (max-width:580px) {
   .grid { grid-template-columns:1fr }
   .tile { padding:14px }
   .spark { height:22px; margin-top:8px }
   .filters { margin:14px 0 }
 }
+
+main > header {position:sticky;top:0;z-index:4;background:var(--base);padding-block:10px;margin-block:-10px 0}
+.custom-colors {justify-content:flex-start}
+.custom-colors span {margin-right:auto}
+.custom-colors input {width:28px;height:24px;border:1px solid var(--line);background:none;border-radius:6px;cursor:pointer;padding:0}
+.headingActions {gap:8px}
+nav {border-radius:10px;background:var(--raised);gap:2px}
+nav button {border-radius:7px;font-size:13px;padding:5px 11px}
+nav button[aria-pressed=true] {background:var(--base);box-shadow:0 1px 3px #0002}
+#back {width:33px;height:33px;padding:0;display:grid;place-items:center}
+.brand-icon {color:var(--text);background:var(--raised)}
+#requests,#quota,#settings {margin-top:24px}
+#requests article,.quota-group,.setting {padding:0;overflow:hidden}
+.toolbar,.pager,.quota-meta,.setting-head,.option,.pills,.palettes,.sample,.speed {display:flex;align-items:center;gap:10px}
+.toolbar,.palettes,.option {flex-wrap:wrap}
+.toolbar {margin-bottom:13px}
+.toolbar select, .search {border:1px solid var(--line);border-radius:20px;background:var(--raised);min-height:32px}
+.search {display:flex;align-items:center;gap:7px;min-width:130px;flex:1;padding:0 10px;color:var(--muted)}
+.search svg {width:15px}
+.search:focus-within {outline:2px solid var(--blue)}
+.search input {width:100%;border:none;outline:none;background:transparent;color:var(--text);font:inherit}
+.toolbar select {max-width:min(240px,100%);font-size:12px}
+.table-wrap {overflow:auto}
+table {width:100%;border-collapse:collapse;text-align:left;font-size:12px}
+th,td {padding:10px 13px;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:450}
+th {font-size:11px;color:var(--muted);background:var(--raised)}
+td.numeric,th.numeric {text-align:right}
+td .sub {display:block;max-width:200px;text-overflow:ellipsis;overflow:hidden;font-size:10px;color:var(--muted);margin-top:2px}
+tbody tr:hover {background:var(--raised)}
+tr.drop {background:color-mix(in srgb,#eb7748 8%,var(--surface));box-shadow:inset 2px 0 #d57948}
+tr.drop .ratio {color:light-dark(#a65121,#edac77)}
+.pager {justify-content:flex-end;flex-wrap:wrap;padding:12px 14px}
+.pager output {margin-right:auto;color:var(--muted);font-size:12px}
+.pager button,.try,.palettes button {font-size:12px;border:1px solid var(--line);background:var(--base);border-radius:7px;padding:4px 10px}
+button:disabled,fieldset:disabled {opacity:.5}
+button:disabled {cursor:default}
+.empty {color:var(--muted);padding:32px;text-align:center}
+.quota-group header,.setting-head {padding:16px 18px;border-bottom:1px solid var(--line)}
+.quota-group header {background:var(--raised)}
+.quota-windows {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:24px;padding:19px}
+.quota progress {height:6px;margin:10px 0}
+.quota + .quota {margin:0}
+.quota time {color:var(--muted)}
+.quota .expired {color:var(--muted)}
+.setting-head,.option {justify-content:space-between}
+.setting-head small {display:block;margin-top:3px}
+.switch {appearance:none;flex:none;width:33px;height:20px;border:1px solid var(--line);border-radius:20px;background:var(--idle);cursor:pointer;position:relative}
+.switch:before {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .15s}
+.switch:checked {background:var(--blue)}
+.switch:checked:before {transform:translateX(13px)}
+fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
+.option {padding:12px 0;border-bottom:1px solid var(--line);font-size:13px;gap:8px}
+.palettes {gap:5px}
+.palettes button {display:inline-flex;align-items:center;gap:5px;border-radius:20px;white-space:nowrap}
+.palettes button:before {content:"";width:10px;height:10px;border-radius:50%;background:var(--swatch)}
+.palettes button[aria-pressed=true],.try[aria-pressed=true] {background:color-mix(in srgb,var(--blue) 14%,var(--base));border-color:var(--blue)}
+.speed input {width:clamp(100px,18vw,210px);accent-color:var(--blue)}
+.speed output {width:42px;text-align:right;color:var(--muted)}
+.sample {position:relative;border-radius:11px;min-width:0;flex:1;min-height:39px;padding:8px 14px;border:1px solid var(--line);color:var(--muted);background:var(--base);font-size:12px}
+.preview-row {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:15px}
+.preview-row .try {white-space:nowrap}
+.sample svg {width:15px;height:15px}
+input:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+input[type=search]:focus-visible {outline:0}
+@container(max-width:700px){main{padding:24px 16px}.option{align-items:flex-start}.palettes{max-width:100%}.sectionhead{gap:6px}}
 </style>
-<main aria-label="Codex Powertools"><header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div><div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="models">模型</button><button data-tab="quota">额度</button></nav><button id="back">返回工作区</button></div></header>
+<main aria-label="Codex Powertools">
+  <header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div>
+    <div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav><button id="back" aria-label="返回工作区" title="返回工作区 (Esc)"></button></div>
+  </header>
+  <section id="overview">
 <div class="filters"><select id="period" aria-label="统计时段"><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option></select><small id="dates"></small></div>
-<section id="overview"><div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article></section>
-<div class="breakdown"><article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
-<article id="quota"><div class="sectionhead"><h2>额度快照</h2><small id="sample"></small></div><div class="items"></div></article>
-</div><footer></footer></main>
+<div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
+<article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
+
+  </section>
+  <section id="requests" aria-label="请求记录" hidden>
+    <div class="toolbar">
+      <label class="search"><input id="query" type="search" placeholder="搜索请求、会话或模型" aria-label="搜索请求"></label>
+      <select id="request-model" aria-label="筛选模型"></select><select id="request-thread" aria-label="筛选会话"></select>
+      <select id="request-result" aria-label="筛选缓存状态"><option value="">全部记录</option><option value="drop">缓存骤降</option></select>
+    </div>
+    <article><div class="table-wrap"><table><thead><tr><th>时间</th><th>模型 / 会话</th><th class="numeric">输入</th><th class="numeric">缓存读取</th><th class="numeric">命中率</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div>
+      <div class="empty" hidden></div>
+      <div class="pager"><output aria-live="polite"></output><button id="prev">上一页</button><button id="next">下一页</button></div>
+    </article>
+  </section>
+  <section id="quota" aria-label="额度快照" hidden><div class="sectionhead"><h2>额度窗口</h2><small>最近一次本机采样</small></div><div class="items"></div></section>
+  <section id="settings" aria-label="外观与动效" hidden>
+    <article class="setting" id="composer-options">
+      <div class="setting-head"><div><h2>输入框流光</h2><small>Codex 工作时，让一束光沿输入框边缘流动。</small></div><input class="switch" type="checkbox" role="switch" aria-label="输入框流光"></div>
+      <fieldset aria-label="输入框流光选项">
+        <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="输入框流光配色"></div></div>
+        <div class="custom-colors option" hidden><span>自定义色板</span></div>
+        <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="输入框流光速度"><output></output></span></label>
+        <div class="preview-row"><div id="composer-sample" class="sample">给 Codex 发送消息…</div><button class="try" type="button"></button></div>
+      </fieldset>
+    </article>
+    <article class="setting" id="sidebar-options">
+      <div class="setting-head"><div><h2>侧栏会话流光</h2><small>为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话流光"></div>
+      <fieldset aria-label="侧栏会话流光选项">
+        <label class="option">流光样式<select id="sidebar-style"><option value="sweep">底部扫光</option><option value="pulse-inner">内发光脉冲</option><option value="pulse-outside">外光晕脉冲</option></select></label>
+        <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色"></div></div>
+        <div class="custom-colors option" hidden><span>自定义色板</span></div>
+        <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度"><output></output></span></label>
+        <div class="preview-row"><div id="sidebar-sample" class="sample">正在工作的会话</div><button class="try" type="button"></button></div>
+      </fieldset>
+    </article>
+    <small id="settings-status" role="status"></small>
+  </section>
+  <footer></footer>
+</main>

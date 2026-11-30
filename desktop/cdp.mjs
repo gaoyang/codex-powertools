@@ -25,7 +25,7 @@ async function updatePage(url, expression) {
   }
 }
 
-export async function runOnCodexPages(port, pageFunction, argument) {
+export async function runOnCodexPages(port, pageFunction, argument, rendererHelpers = []) {
   if (port === undefined) {
     const file = path.join(homedir(), 'Library/Application Support/Codex/DevToolsActivePort');
     try { port = (await readFile(file, 'utf8')).split(/\r?\n/)[0]; }
@@ -41,7 +41,8 @@ export async function runOnCodexPages(port, pageFunction, argument) {
   for (const target of targets) {
     const url = new URL(target.webSocketDebuggerUrl);
     if (url.protocol !== 'ws:' || url.host !== host || !url.pathname.startsWith('/devtools/page/')) throw Error('页面端点不匹配');
-    const expression = '(' + pageFunction.toString() + ')(' + JSON.stringify(argument) + ')';
+    const args = [JSON.stringify(argument), ...rendererHelpers.map(fn => fn.toString())];
+    const expression = '(' + pageFunction.toString() + ')(' + args.join(',') + ')';
     results.push(await updatePage(url.href, expression));
   }
   return results;
