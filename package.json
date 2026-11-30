@@ -1,0 +1,13 @@
+{
+  "name": "codex-powertools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node marketplace/plugins/powertools/cli.mjs dashboard",
+    "stats": "node marketplace/plugins/powertools/cli.mjs stats",
+    "test": "node --test"
+  },
+  "bin": { "codex-powertools": "./marketplace/plugins/powertools/cli.mjs" }
+}

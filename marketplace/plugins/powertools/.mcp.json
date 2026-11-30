@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "powertools": { "command": "node", "args": ["mcp.mjs"], "cwd": "." }
+  }
+}
