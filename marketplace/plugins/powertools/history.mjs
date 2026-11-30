@@ -69,7 +69,7 @@ function messageText(row) {
   return '';
 }
 
-export async function scan({ home = defaultHome(), query = '', days = 0, now = new Date() } = {}) {
+export async function scan({ home = defaultHome(), query = '', days = 0, now = new Date(), onUsage } = {}) {
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
   await lines(path.join(home, 'session_index.jsonl'), e => {
@@ -114,7 +114,7 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
           modern = true;
           if (!seenResponses.has(p.response_id)) {
             seenResponses.add(p.response_id);
-            records.push({ time, u });
+            records.push({ time, u, model: typeof p.model === 'string' ? p.model : s.model });
           }
           return;
         }
@@ -133,7 +133,7 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
           delta[k] = Math.max(0, cumulative[k] - previous[k]);
           previous[k] = Math.max(previous[k], cumulative[k]);
         }
-        if (delta.total_tokens > 0) records.push({ time, u: delta, legacy: true });
+        if (delta.total_tokens > 0) records.push({ time, u: delta, model: s.model, legacy: true });
       }, issues);
       if (!meta) { issues.unsupported++; continue; }
       if (legacyForkSkipped) issues.legacyForks++;
@@ -141,6 +141,7 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
       s.match = !needle || match || [s.id, s.title, s.project, s.model].some(v => v.toLocaleLowerCase().includes(needle));
       for (const record of records) {
         if (days && record.time < cutoff.getTime()) continue;
+        onUsage?.(record);
         add(s.usage, record.u);
         if (!record.legacy) s.responses++;
         add(totals, record.u);
