@@ -78,6 +78,22 @@ npm run border -- --port "$port" --remove
 kill "$probe_pid"
 ```
 
+### 左侧栏额度报表
+
+在上面的 CDP 测试窗口启动后，运行：
+
+```sh
+npm run sidebar -- --port "$port"
+```
+
+在展开的左侧栏底部点击 **Codex Powertools**。侧栏收起且导航轨可见时，入口使用柱状图图标。报表在当前窗口内打开，可以用「关闭」或 Esc 返回原页面。
+
+报表使用挂载命令所在环境的 Codex 日志，显示最近一次额度采样的剩余比例、已用比例和重置时间，并汇总近 7 个本地自然日的 Token、输入缓存命中率和活跃会话数。可用 `--home DIR` 选择其他数据目录。重复运行命令会更新快照，页面重载后也可用同一命令重新挂载。运行以下命令可单独移除侧栏入口和报表：
+
+```sh
+npm run sidebar -- --port "$port" --remove
+```
+
 ## 验证
 
 ```sh
