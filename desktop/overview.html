@@ -1,27 +1,93 @@
 <style>
-:host{display:block;position:relative;flex:1 1 0;min-width:0;min-height:0;height:100%;overflow:auto;background:#0e131a;color:#f0f4fb;color-scheme:dark;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;isolation:isolate}
-*{box-sizing:border-box}main{max-width:1580px;margin:auto;padding:44px clamp(18px,3vw,48px) 34px}header,.filters,.sectionhead,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{padding-bottom:20px;border-bottom:1px solid #2b3341}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.04em}h2{font-size:17px}h3,small,.muted,footer{color:#a5b1c1}h3{font-size:14px;font-weight:550}
-nav{display:flex;gap:3px;background:#181e28;border-radius:10px;padding:3px}button,select{font:inherit;color:inherit;cursor:pointer;background:#202937;border:1px solid #344051;border-radius:7px;padding:6px 12px}nav button{background:transparent;border-color:transparent}nav button[aria-pressed=true]{background:#2c3b50;color:#c7e4ff}button:focus-visible,select:focus-visible{outline:2px solid #8acaff}
-.filters{justify-content:start;margin:20px 0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tile,article{border:1px solid #2b3443;border-radius:14px;background:#171e28;padding:18px}.tile strong{display:block;margin:10px 0 0;font-size:clamp(25px,3.5vw,44px);letter-spacing:-.04em}.tile svg{width:100%;height:34px;margin:15px 0 0;display:block}article{margin-top:14px}.sectionhead{margin-bottom:12px}.model,.quota{padding:12px 0;border-top:1px solid #2b3443}.model b{overflow-wrap:anywhere}progress{display:block;width:100%;height:8px;accent-color:#74c3f9;margin:6px 0}.quota strong{font-size:22px}.quota time{color:#b6c2d0}footer{font-size:12px;margin-top:18px}.headingActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}[hidden]{display:none!important}
-@container (max-width:580px){.grid{grid-template-columns:1fr}.tile svg{height:22px}.tile{padding:12px}}
-:host{container-type:inline-size}
-
-.heat-scroll{overflow-x:auto;padding:3px}
-.heat-layout{display:grid;grid-template-columns:36px 1fr;gap:5px 8px;min-width:580px}
-.calendar,.heat-axis{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:4px}
-.calendar button{width:100%;height:17px;padding:0;border-radius:4px;border:0;background:var(--cell)}
-.calendar button[data-future=true]{background:transparent;box-shadow:inset 0 0 0 1px #384354}
-.calendar button[aria-pressed=true]{outline:2px solid #dceeff;outline-offset:0}
-.heat-rows{display:grid;grid-auto-rows:17px;gap:4px;text-align:right}
-.heat-axis{grid-column:2}.heat-axis small,.heat-rows small{font-size:10px;white-space:nowrap}
-.activity-detail{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}.activity-detail output{font-weight:650}
-.scale{display:flex;align-items:center;gap:4px;color:#a5b1c1;font-size:11px;margin-left:auto}
-.scale i{width:11px;height:11px;border-radius:3px}
+:host {
+  --base:#101113; --surface:#18191d; --raised:#202126; --line:#2b2d34;
+  --text:#f2f3f5; --muted:#a2a4af; --idle:#34363e; --blue:#6ba6ff;
+  --violet:#ac99ff; --mint:#68cabc;
+  display:block; position:relative; flex:1 1 0; min-width:0; min-height:0; height:100%; overflow:auto;
+  background:var(--base); color:var(--text); color-scheme:dark; container-type:inline-size;
+  font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+  font-variant-numeric:tabular-nums; isolation:isolate;
+}
+* { box-sizing:border-box }
+main { max-width:1400px; margin:auto; padding:44px clamp(18px,3.2vw,52px) 32px }
+header,.brand,.headingActions,nav,.filters,.sectionhead,.row,.tile-head,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
+header,.sectionhead,.row,.tile-head { justify-content:space-between }
+header,.headingActions,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(22px,2.5vw,31px); font-weight:670; letter-spacing:-.045em }
+h1:focus { outline:none }
+h2 { font-size:16px; font-weight:640; letter-spacing:-.025em }
+h3,small,footer,time { color:var(--muted) }
+h3 { font-size:14px; font-weight:510 }
+.brand-icon,.glyph { display:grid; place-items:center; border-radius:10px; color:var(--tone,var(--blue)); background:color-mix(in srgb,currentColor 12%,transparent) }
+.brand-icon { width:40px; height:40px }
+.brand-icon svg { width:24px; height:24px }
+.glyph { width:31px; height:31px; border-radius:9px }
+.glyph svg { width:17px; height:17px }
+button,select { font:inherit; color:inherit; cursor:pointer }
+nav { gap:2px; border:1px solid var(--line); padding:3px; border-radius:999px; background:var(--surface) }
+nav button,#back { border:0; border-radius:999px; padding:5px 14px; background:transparent; color:var(--muted) }
+nav button[aria-pressed=true] { background:var(--idle); color:var(--text) }
+nav button:hover,#back:hover { color:var(--text); background:var(--raised) }
+#back { border:1px solid var(--line) }
+button:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+.filters { margin:24px 0 19px }
+select { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:5px 8px }
+#metric { font-size:12px }
+.grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+.tile,article { border:1px solid var(--line); border-radius:15px; background:var(--surface); padding:19px 21px }
+.tile { overflow:hidden; background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 3%,var(--surface)),var(--surface) 80%) }
+.tile strong { display:block; font-size:clamp(27px,3.05vw,43px); font-weight:650; letter-spacing:-.055em; margin:8px 0 2px; line-height:1.14 }
+.tile small { display:block }
+.spark { width:100%; height:36px; display:block; margin-top:16px }
+article { margin-top:14px }
+.sectionhead { margin-bottom:16px }
+.heat-scroll { overflow-x:auto; padding:3px }
+.heat-layout { display:grid; grid-template-columns:34px 1fr; gap:6px 8px; min-width:570px }
+.calendar,.heat-axis { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:4px }
+.calendar button { width:100%; height:18px; border:0; border-radius:4px; background:var(--cell); padding:0 }
+.calendar button[data-future=true] { background:color-mix(in srgb,var(--idle) 28%,var(--surface)); box-shadow:inset 0 0 0 1px var(--line) }
+.calendar button[aria-pressed=true] { outline:1.5px solid var(--text); outline-offset:0 }
+.heat-rows { display:grid; grid-auto-rows:18px; gap:4px; text-align:right; align-items:center }
+.heat-axis { grid-column:2 }
+.heat-axis small,.heat-rows small { font-size:10px; white-space:nowrap }
+.activity-detail { border-top:1px solid var(--line); margin-top:15px; padding-top:12px; gap:10px }
+.activity-detail output { font-size:12px; font-weight:600 }
+.scale { gap:4px; color:var(--muted); font-size:11px; margin-left:auto }
+.scale i { width:10px; height:10px; border-radius:3px }
+.breakdown { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+.breakdown:has([hidden]:is(#models,#quota)) { grid-template-columns:1fr }
+.model-content { display:flex; align-items:center; gap:clamp(12px,2vw,32px) }
+.model-content .items { flex:1; min-width:0 }
+#model-ring { width:94px; aspect-ratio:1; flex:none; border-radius:50%; padding:8px }
+#model-ring div { height:100%; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface) }
+#model-ring strong { font-size:16px; letter-spacing:-.04em }
+.model { padding:5px 0 }
+.model b { min-width:0; overflow-wrap:anywhere; font-weight:510 }
+.model b::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--dot) }
+.model .row { gap:6px; font-size:12px }
+.model .row span { white-space:nowrap }
+.model small { display:block; margin-left:13px; font-size:10px }
+.quota + .quota { margin-top:13px }
+.quota b { font-size:13px; font-weight:510 }
+.quota strong { color:var(--blue); font-size:15px }
+.quota time { font-size:11px }
+progress { display:block; appearance:none; width:100%; height:5px; border:none; border-radius:5px; overflow:hidden; margin:6px 0; background:var(--idle) }
+progress::-webkit-progress-bar { background:var(--idle) }
+progress::-webkit-progress-value { background:var(--blue); border-radius:5px }
+footer { font-size:11px; margin-top:16px }
+[hidden] { display:none!important }
+@container (max-width:780px) { .breakdown { grid-template-columns:1fr } }
+@container (max-width:580px) {
+  .grid { grid-template-columns:1fr }
+  .tile { padding:14px }
+  .spark { height:22px; margin-top:8px }
+  .filters { margin:14px 0 }
+}
 </style>
-<main aria-label="Codex Powertools"><header><h1 tabindex="-1">Codex Powertools</h1><div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="models">模型</button><button data-tab="quota">额度</button></nav><button id="back">返回工作区</button></div></header>
+<main aria-label="Codex Powertools"><header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div><div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="models">模型</button><button data-tab="quota">额度</button></nav><button id="back">返回工作区</button></div></header>
 <div class="filters"><select id="period" aria-label="统计时段"><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option></select><small id="dates"></small></div>
 <section id="overview"><div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article></section>
-<article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="items"></div></article>
+<div class="breakdown"><article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
 <article id="quota"><div class="sectionhead"><h2>额度快照</h2><small id="sample"></small></div><div class="items"></div></article>
-<footer></footer></main>
+</div><footer></footer></main>

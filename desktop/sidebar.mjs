@@ -29,15 +29,22 @@ function installSidebar(report) {
   entry.title = name;
   entry.setAttribute('aria-label', name);
   entry.setAttribute('aria-controls', host.id);
-  const icon = document.createElement('span');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.style.cssText = 'display:inline-flex;height:17px;width:18px;align-items:flex-end;justify-content:center;gap:2px;color:inherit';
-  for (const height of [7, 15, 11]) {
-    const bar = document.createElement('i');
-    bar.style.cssText = 'background:currentColor;border-radius:2px;width:4px;height:' + height + 'px';
-    icon.append(bar);
+  // Keep rail, header and metric glyphs on the same 24-unit stroke grid.
+  function glyph(path) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', width: 20, height: 20,
+      fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round',
+      'stroke-linejoin': 'round', 'aria-hidden': true })) svg.setAttribute(key, value);
+    const line = document.createElementNS(ns, 'path');
+    line.setAttribute('d', path);
+    svg.append(line);
+    return svg;
   }
-  entry.append(icon);
+  const gauge = 'M4.1 17.7a9 9 0 1 1 15.8 0 M6.5 17.7h11 M12 13l4-5 M5.5 12h1.3 M12 5.5v1.3';
+  entry.append(glyph(gauge));
+  view.querySelector('.brand-icon').append(glyph(gauge));
+  style.textContent += '#codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}';
   entry.className = 'focus-visible:outline-2 hover:bg-token-list-hover';
   entry.style.cssText = 'display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;padding:0;color:var(--color-text-secondary,inherit);border:0;border-radius:8px;cursor:pointer;-webkit-app-region:no-drag';
   const $ = selector => view.querySelector(selector);
@@ -57,27 +64,56 @@ function installSidebar(report) {
     bar.value = value;
     bar.setAttribute('aria-label', label);
   }
-  function tile(title, value, detail, series) {
+  function tile(title, value, detail, series, path, accent) {
     const card = add($('.grid'), 'div', '', 'tile');
-    add(card, 'h3', title);
+    card.style.setProperty('--tone', accent);
+    const head = add(card, 'div', '', 'tile-head');
+    add(head, 'h3', title);
+    add(head, 'span', '', 'glyph').append(glyph(path));
     add(card, 'strong', value);
     add(card, 'small', detail);
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
+    svg.classList.add('spark');
     svg.setAttribute('viewBox', '0 0 200 34');
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
-    const line = document.createElementNS(ns, 'polyline');
-    const peak = Math.max(1, ...series);
-    line.setAttribute('points', series.map((n, i) => (i * 200 / (series.length - 1)) + ',' + (32 - 30 * n / peak)).join(' '));
-    line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', '#78bdff');
-    line.setAttribute('vector-effect', 'non-scaling-stroke');
-    line.setAttribute('stroke-width', '2');
-    svg.append(line);
+    const peak = Math.max(1, ...series.filter(Number.isFinite));
+    // A cache ratio has no value in intervals without input. Break the line there.
+    let segment = [];
+    function drawSegment() {
+      if (!segment.length) return;
+      const points = segment.map(([x, y]) => x + ',' + y).join(' ');
+      if (segment.length === 1) {
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', segment[0][0]);
+        dot.setAttribute('cy', segment[0][1]);
+        dot.setAttribute('r', '1.8');
+        dot.setAttribute('fill', 'var(--tone)');
+        svg.append(dot);
+      } else {
+        const fill = document.createElementNS(ns, 'polygon');
+        fill.setAttribute('points', segment[0][0] + ',34 ' + points + ' ' + segment.at(-1)[0] + ',34');
+        fill.setAttribute('fill', 'var(--tone)');
+        fill.setAttribute('opacity', '0.09');
+        const line = document.createElementNS(ns, 'polyline');
+        line.setAttribute('points', points);
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', 'var(--tone)');
+        line.setAttribute('vector-effect', 'non-scaling-stroke');
+        line.setAttribute('stroke-width', '2');
+        svg.append(fill, line);
+      }
+      segment = [];
+    }
+    series.forEach((n, i) => {
+      if (Number.isFinite(n)) segment.push([1 + i * 198 / Math.max(1, series.length - 1), 32 - 30 * n / peak]);
+      else drawSegment();
+    });
+    drawSegment();
     card.append(svg);
   }
-  const colors = ['#303a47', '#1c4873', '#246398', '#3482bf', '#58a7db', '#94d2f4'];
+  const colors = ['var(--idle)', '#184584', '#1a60ae', '#277ee2', '#4b9eff', '#8ac6ff'];
   const scale = $('.scale');
   add(scale, 'span', '少');
   for (const color of colors) add(scale, 'i', '').style.backgroundColor = color;
@@ -150,22 +186,32 @@ function installSidebar(report) {
       : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
     const snapshot = Date.parse(report.generatedAt);
     const series = cells.filter(c => c.start <= snapshot);
-    if (series.length === 1) series.push(series[0]);
     $('.grid').replaceChildren();
-    tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses));
-    tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens));
-    const rate = s => s.input ? 100 * s.cached / s.input : 0;
-    tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate));
+    tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses), 'M3 8h15m-4-4 4 4-4 4 M21 16H6m4 4-4-4 4-4', 'var(--blue)');
+    tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens), 'm12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5', 'var(--violet)');
+    const rate = s => s.input ? 100 * s.cached / s.input : null;
+    tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
     renderCalendar(period, cells, snapshot);
     const list = $('#models .items');
     list.replaceChildren();
-    for (const [model, tokens] of models) {
+    const palette = ['#629aff', '#9d89ef', '#42bcab', '#f3b768', '#ce83ab'];
+    const ring = $('#model-ring');
+    ring.hidden = !totals.tokens;
+    ring.querySelector('strong').textContent = compact.format(totals.tokens);
+    let percent = 0;
+    const stops = [];
+    for (const [index, [model, tokens]] of models.entries()) {
+      const color = palette[index % palette.length];
+      const start = percent;
+      percent += totals.tokens ? tokens / totals.tokens * 100 : 0;
+      stops.push(color + ' ' + start + '% ' + percent + '%');
       const item = add(list, 'div', '', 'model');
       const row = add(item, 'div', '', 'row');
-      add(row, 'b', model);
+      add(row, 'b', model).style.setProperty('--dot', color);
       add(row, 'span', compact.format(tokens) + ' Tokens');
-      progress(item, tokens, totals.tokens, model);
+      add(item, 'small', ((percent - start).toFixed(1)) + '%');
     }
+    ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
     if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
   }
   for (const w of [report.quota?.primary, report.quota?.secondary].filter(Boolean)) {
