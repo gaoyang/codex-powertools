@@ -76,6 +76,56 @@ function installSidebar(report) {
     svg.append(line);
     card.append(svg);
   }
+  const colors = ['#303a47', '#1c4873', '#246398', '#3482bf', '#58a7db', '#94d2f4'];
+  const scale = $('.scale');
+  add(scale, 'span', '少');
+  for (const color of colors) add(scale, 'i', '').style.backgroundColor = color;
+  add(scale, 'span', '多');
+
+  let selectedDay;
+  function renderCalendar(daily, start, last) {
+    const calendar = $('.calendar');
+    calendar.replaceChildren();
+    const metric = $('#metric').value;
+    const unit = $('#metric').selectedOptions[0].text;
+    const peak = Math.max(1, ...Array.from(daily.values(), day => day[metric]));
+    if (!daily.has(selectedDay)) selectedDay = last;
+    const offset = (start.getDay() + 6) % 7;
+    let index = offset;
+    let month;
+    let selectedCell;
+    function select(cell) {
+      selectedCell?.setAttribute('aria-pressed', 'false');
+      selectedCell = cell;
+      selectedDay = cell.dataset.day;
+      cell.setAttribute('aria-pressed', 'true');
+      $('#activity-day').textContent = selectedDay;
+      $('#activity-value').textContent = daily.get(selectedDay)[metric].toLocaleString('zh-CN') + ' ' + unit;
+    }
+    for (const [date, day] of daily) {
+      const row = index % 7 + 1;
+      const column = Math.floor(index / 7) + 1;
+      const cell = add(calendar, 'button', '');
+      cell.type = 'button';
+      cell.dataset.day = date;
+      cell.style.gridArea = row + ' / ' + column;
+      const value = day[metric];
+      const level = value ? Math.ceil(Math.sqrt(value / peak) * (colors.length - 1)) : 0;
+      cell.style.setProperty('--cell', colors[level]);
+      cell.title = date + ' · ' + value.toLocaleString('zh-CN') + ' ' + unit;
+      cell.setAttribute('aria-label', cell.title);
+      cell.setAttribute('aria-pressed', 'false');
+      cell.onfocus = cell.onpointerenter = cell.onclick = () => select(cell);
+      if (date === selectedDay) select(cell);
+      const currentMonth = Number(date.slice(5, 7));
+      // Label each week by its first in-range day; two adjacent months can share one column.
+      if ((row === 1 || index === offset) && month !== currentMonth) {
+        add(calendar, 'small', currentMonth + '月').style.gridColumn = column;
+        month = currentMonth;
+      }
+      index++;
+    }
+  }
   function render() {
     const end = new Date(report.generatedAt);
     const period = $('#period').value;
@@ -94,7 +144,6 @@ function installSidebar(report) {
       daily.set(localDate(date), aggregates());
     }
     const hourly = Array.from({ length: 24 }, aggregates);
-    const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
     const models = new Map();
     for (const b of report.buckets) {
       const day = daily.get(b.day);
@@ -104,7 +153,6 @@ function installSidebar(report) {
         day[stat] += b[stat];
         hourly[b.hour][stat] += b[stat];
       }
-      heat[b.weekday][b.hour] += b[$('#metric').value];
       models.set(b.model, (models.get(b.model) || 0) + b.tokens);
     }
     const series = days === 1 ? hourly : [...daily.values()];
@@ -113,18 +161,7 @@ function installSidebar(report) {
     tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens));
     const rate = s => s.input ? 100 * s.cached / s.input : 0;
     tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate));
-    const grid = $('.heat');
-    grid.replaceChildren();
-    const peak = Math.max(1, ...heat.flat());
-    heat.forEach((hours, i) => {
-      const weekday = '周' + '一二三四五六日'[i];
-      add(grid, 'span', weekday);
-      hours.forEach((n, hour) => {
-        const cell = add(grid, 'i', '');
-        cell.style.backgroundColor = n ? 'color-mix(in srgb,#65b9ff ' + (22 + Math.sqrt(n / peak) * 78) + '%,#283040)' : '#29313d';
-        cell.title = weekday + ' ' + hour + ':00 · ' + n.toLocaleString() + ' ' + $('#metric').selectedOptions[0].text;
-      });
-    });
+    renderCalendar(daily, start, last);
     const list = $('#models .items');
     list.replaceChildren();
     for (const [model, tokens] of [...models].sort((a, b) => b[1] - a[1])) {
@@ -229,7 +266,7 @@ async function main() {
       const day = localDay(date);
       const hour = date.getHours();
       const key = JSON.stringify([day, hour, model]);
-      const bucket = buckets.get(key) ?? { day, hour, weekday: (date.getDay() + 6) % 7, model: model || '未知模型',
+      const bucket = buckets.get(key) ?? { day, hour, model: model || '未知模型',
         tokens: 0, responses: 0, input: 0, output: 0, cached: 0 };
       bucket.tokens += u.total_tokens;
       bucket.responses += legacy ? 0 : 1;
