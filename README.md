@@ -48,7 +48,35 @@ codex plugin marketplace remove gaoyang-powertools
 
 ## 桌面功能边界
 
-本版通过插件机制和本地报告提供界面。原生输入框挂件、侧栏样式、原位编辑重发、实时生成速度、多账号切换和跨设备同步均未实现。当前桌面版本能否通过受支持的扩展接口定制原生输入框和侧栏仍待验证。服务端额度和模型上下文上限由服务端控制。
+用量面板通过插件机制和本地报告提供。输入框边框实验支持在 macOS 桌面版 26.1120.50957 上通过 CDP 挂载。输入框内的用量挂件、侧栏样式、原位编辑重发、实时生成速度、多账号切换和跨设备同步均未实现。当前桌面版本能否通过受支持的扩展接口定制原生输入框和侧栏仍待验证。服务端额度和模型上下文上限由服务端控制。
+
+### 输入框边框实验
+
+在 macOS 终端启动独立测试窗口。该窗口使用临时数据目录和系统分配的本机调试端口。调试端口允许本机程序控制测试窗口，使用完可关闭测试进程。
+
+```zsh
+probe=$(mktemp -d)
+mkdir "$probe/profile" "$probe/codex"
+CODEX_HOME="$probe/codex" CODEX_ELECTRON_USER_DATA_PATH="$probe/profile" \
+  /Applications/ChatGPT.app/Contents/MacOS/ChatGPT \
+  --user-data-dir="$probe/profile" --remote-debugging-address=127.0.0.1 \
+  --remote-debugging-port=0 >"$probe/startup.log" 2>&1 &
+probe_pid=$!
+```
+
+等窗口出现后，在同一个终端、仓库根目录运行：
+
+```zsh
+port=$(head -n 1 "$probe/profile/DevToolsActivePort")
+npm run border -- --port "$port"
+```
+
+实验为该实例的 Codex 页面添加亮青色 3px 内侧轮廓，使用编辑器专用的 DOM 标记定位。命令会报告可见输入区域数量并核对计算样式。页面内切换会话会继续匹配，整页重载后需再次运行。若日常实例已开启 CDP，也可传入其本机端口。
+
+```zsh
+npm run border -- --port "$port" --remove
+kill "$probe_pid"
+```
 
 ## 验证
 

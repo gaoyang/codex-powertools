@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "border": "node desktop/composer-border.mjs",
     "start": "node marketplace/plugins/powertools/cli.mjs dashboard",
     "stats": "node marketplace/plugins/powertools/cli.mjs stats",
     "test": "node --test"
