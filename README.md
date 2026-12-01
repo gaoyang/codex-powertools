@@ -7,10 +7,10 @@
 需要 Node.js 22 或更高版本。在 macOS 的仓库目录运行以下命令可打开独立桌面窗口。
 
 ```sh
-npm run desktop:preview
+npm run desktop:preview -- --offline
 ```
 
-如出现登录页，先完成客户端登录并进入 Codex 工作区。打开左侧栏的仪表盘图标，进入「设置」即可调节输入框和侧栏流光。接入已开启调试端口的现有窗口见下方「桌面工作区」。
+离线预览使用本机测试服务，发消息会收到固定的测试回复。首次引导可以选「跳过」，并确认「前往 ChatGPT」。进入 Codex 后，打开左侧栏的仪表盘图标，在「设置」里调节输入框和侧栏流光。需要使用 OpenAI 模型时，运行 `npm run desktop:preview` 并登录。接入已开启调试端口的现有窗口见下方「桌面工作区」。
 
 ## 命令行和独立报告
 
@@ -92,10 +92,18 @@ npm run sidebar -- --port 9222 --remove
 ### macOS 独立预览
 
 ```sh
-npm run desktop:preview
+npm run desktop:preview -- --offline
 ```
 
-预览命令启动本机 `/Applications/ChatGPT.app`，使用独立的临时 Electron 配置、Codex 工作目录和随机本机调试端口。面板读取运行命令时的 Codex 日志目录，也支持 `-- --home DIR`。按 Ctrl+C 关闭预览及统计进程。临时配置目录会打印在终端，再次启动会创建新配置。
+预览命令启动本机 `/Applications/ChatGPT.app`，使用独立的临时 Electron 配置、Codex 工作目录和随机本机调试端口。`--offline` 同时启动只监听本机的测试服务，无需 ChatGPT 账号、API Key 或模型下载。桌面端可能仍会显示首次引导。
+
+也可以连接已运行的本机模型。服务需支持 OpenAI Responses API（`/v1/responses`），并允许无凭证访问。把下方地址和模型名替换为该服务的值。
+
+```sh
+npm run desktop:preview -- --local-url http://127.0.0.1:11434/v1 --local-model MODEL
+```
+
+两种本机模式默认读取预览自己的日志。无参数的预览默认读取运行命令时的 Codex 日志目录。两者都可以用 `--home DIR` 指定面板的数据来源。按 Ctrl+C 关闭预览和统计进程。临时配置目录会打印在终端，再次启动会创建新配置。
 
 ### 参考实现
 
