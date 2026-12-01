@@ -105,28 +105,31 @@ article { margin-top:14px }
 .model b::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--dot) }
 .model .row { gap:6px; font-size:12px }
 .model .row span { white-space:nowrap }
-#models:has(.model-more) { display:flex; flex-direction:column; padding-block-end:5px }
-#models:has(.model-more) .model-content { flex:1 }
-.model-content .items:has(.model-more) { display:flex; flex-direction:column; align-self:stretch }
-.model-overflow { position:relative; margin-block-start:auto }
-.model-more {
+article:has(.usage-more) { padding-block-end:5px }
+#models:has(.usage-more) { display:flex; flex-direction:column }
+#models:has(.usage-more) .model-content { flex:1 }
+.model-content .items:has(.usage-more) { display:flex; flex-direction:column; align-self:stretch }
+.usage-overflow { position:relative; margin-block-start:auto }
+.usage-more {
   display:grid; place-items:center; padding:13px 16px; border:0; border-radius:8px;
   color:var(--muted); background:transparent
 }
-.model-more::before {
+.usage-more::before {
   content:""; width:21px; height:5px;
   background:radial-gradient(circle,currentColor 1.5px,transparent 1.75px) 0 0 / 7px 5px repeat-x
 }
-.model-more:is(:hover,:focus-visible) { background:var(--raised) }
-.model-more-list {
+.usage-more:is(:hover,:focus-visible) { background:var(--raised) }
+.usage-more-list {
   display:none; position:absolute; inset:auto 0 100%; z-index:3;
   max-height:min(240px,40vh); overflow:auto; overscroll-behavior:contain;
   padding:6px 10px; border:1px solid var(--line); border-radius:10px; background:var(--base);
   box-shadow:0 8px 18px #0002
 }
-.model-overflow:is(:focus-within,:has(.model-more:hover,.model-more-list:hover)) .model-more-list { display:block }
-.project + .project {margin-top:12px}
+.usage-overflow:is(:focus-within,:has(.usage-more:hover,.usage-more-list:hover)) .usage-more-list { display:block }
+.project + .project {margin-top:8px}
 .project .row {font-size:12px}
+.project .row span {min-width:0;overflow-wrap:anywhere}
+.project .row small {white-space:nowrap}
 .project progress {height:4px}
 .model small { display:block; margin-left:13px; font-size:10px; line-height:1.25 }
 .quota + .quota { margin-top:13px }
@@ -168,6 +171,8 @@ main > header button {-webkit-app-region:no-drag}
 @container(max-width:365px){nav{flex-wrap:wrap}nav button{padding:4px 8px}}
 table {width:100%;border-collapse:collapse;text-align:left;font-size:12px}
 th,td {padding:10px 13px;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:450}
+#model-stats :is(th,td) {padding-block:7px}
+#model-stats .usage-more-list th {position:sticky;top:0}
 th {font-size:11px;color:var(--muted);background:var(--raised)}
 td.numeric,th.numeric {text-align:right}
 td .sub {display:block;max-width:200px;text-overflow:ellipsis;overflow:hidden;font-size:10px;color:var(--muted);margin-top:2px}

@@ -107,6 +107,17 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     parent.append(el);
     return el;
   }
+  function addUsageOverflow(parent, id, label) {
+    const overflow = add(parent, 'div', '', 'usage-overflow');
+    const trigger = add(overflow, 'button', '', 'usage-more');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-label', label);
+    trigger.setAttribute('aria-describedby', id);
+    const details = add(overflow, 'div', '', 'usage-more-list');
+    details.id = id;
+    details.setAttribute('role', 'tooltip');
+    return details;
+  }
   function tile(title, value, detail, series, path, accent) {
     const card = add($('.grid'), 'div', '', 'tile');
     card.style.setProperty('--tone', accent);
@@ -297,40 +308,50 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (remaining.length) {
       const color = 'var(--muted)';
       addSlice(remaining.reduce((sum, [, tokens]) => sum + tokens, 0), color);
-      const overflow = add(list, 'div', '', 'model-overflow');
-      const trigger = add(overflow, 'button', '', 'model-more');
-      trigger.type = 'button';
-      trigger.setAttribute('aria-label', '查看其余模型');
-      trigger.setAttribute('aria-describedby', 'remaining-models');
-      const details = add(overflow, 'div', '', 'model-more-list');
-      details.id = 'remaining-models';
-      details.setAttribute('role', 'tooltip');
+      const details = addUsageOverflow(list, 'remaining-models', '查看其余模型');
       for (const [model, tokens] of remaining) addModel(details, model, tokens, color);
     }
     ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
     if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
     const projectList = $('#project-usage .items');
     projectList.replaceChildren();
-    for (const [name, stats] of projects) {
-      const item = add(projectList,'div','','project');
+    const detailLimit = 10;
+    function addProject(parent, [name, stats]) {
+      const item = add(parent,'div','','project');
       const row = add(item,'div','','row');
       add(row,'span',name);
-      add(row,'small',compact.format(stats.tokens) + ' Tokens');
+      add(row,'small',compact.format(stats.tokens));
       const bar = add(item,'progress','');
       bar.max = totals.tokens || 1;
       bar.value = stats.tokens;
       bar.setAttribute('aria-label',name + ' Token 占比');
     }
+    for (const project of projects.slice(0, detailLimit)) addProject(projectList, project);
+    if (projects.length > detailLimit) {
+      const details = addUsageOverflow(projectList, 'remaining-projects', '查看其余项目用量');
+      for (const project of projects.slice(detailLimit)) addProject(details, project);
+    }
     if (!projects.length) add(projectList,'small','这段时间没有项目用量记录。');
-    const body = $('#model-stats tbody');
+    const statsCard = $('#model-stats');
+    const table = statsCard.querySelector('.table-wrap > table');
+    const body = table.tBodies[0];
     body.replaceChildren();
-    for (const [name, stats] of modelStats) {
-      const row = add(body,'tr','');
+    statsCard.querySelector(':scope > .usage-overflow')?.remove();
+    function addModelStats(parent, [name, stats]) {
+      const row = add(parent,'tr','');
       add(row,'td',name);
       for (const n of [stats.responses, compact.format(stats.input), stats.input ? rate(stats).toFixed(1)+'%' : '—',
         compact.format(stats.output), compact.format(stats.tokens)]) add(row,'td',n,'numeric');
     }
-    $('#model-stats').hidden = !modelStats.length;
+    for (const model of modelStats.slice(0, detailLimit)) addModelStats(body, model);
+    if (modelStats.length > detailLimit) {
+      const details = addUsageOverflow(statsCard, 'remaining-model-stats', '查看其余模型数据');
+      const extraTable = details.appendChild(table.cloneNode(false));
+      extraTable.append(table.tHead.cloneNode(true));
+      const extraBody = extraTable.createTBody();
+      for (const model of modelStats.slice(detailLimit)) addModelStats(extraBody, model);
+    }
+    statsCard.hidden = !modelStats.length;
     records.quotaSnapshot(quota);
   }
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
