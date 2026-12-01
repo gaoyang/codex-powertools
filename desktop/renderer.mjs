@@ -282,6 +282,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const list = $('#models .items');
     list.replaceChildren();
     const palette = ['#629aff', '#9d89ef', '#42bcab', '#f3b768', '#ce83ab'];
+    const featured = models.slice(0, palette.length).map(([name, tokens], index) => ({ name, tokens, color:palette[index] }));
+    const other = { name:'其他模型', color:'var(--muted)' };
     const ring = $('#model-ring');
     ring.hidden = !totals.tokens;
     ring.querySelector('strong').textContent = compact.format(totals.tokens);
@@ -300,19 +302,24 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       add(row, 'span', compact.format(tokens));
       add(item, 'small', share(tokens).toFixed(1) + '%');
     }
-    for (const [index, [model, tokens]] of models.slice(0, palette.length).entries()) {
-      addSlice(tokens, palette[index]);
-      addModel(list, model, tokens, palette[index]);
+    for (const { name, tokens, color } of featured) {
+      addSlice(tokens, color);
+      addModel(list, name, tokens, color);
     }
     const remaining = models.slice(palette.length);
     if (remaining.length) {
-      const color = 'var(--muted)';
-      addSlice(remaining.reduce((sum, [, tokens]) => sum + tokens, 0), color);
+      addSlice(remaining.reduce((sum, [, tokens]) => sum + tokens, 0), other.color);
       const details = addUsageOverflow(list, 'remaining-models', '查看其余模型');
-      for (const [model, tokens] of remaining) addModel(details, model, tokens, color);
+      for (const [model, tokens] of remaining) addModel(details, model, tokens, other.color);
     }
     ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
     if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
+    const projectLegend = $('#project-usage .project-legend');
+    projectLegend.replaceChildren();
+    projectLegend.hidden = !projects.length;
+    for (const { name, color } of [...featured, ...(remaining.length ? [other] : [])]) {
+      add(projectLegend, 'li', name).style.setProperty('--dot', color);
+    }
     const projectList = $('#project-usage .items');
     projectList.replaceChildren();
     const detailLimit = 10;
@@ -321,10 +328,21 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       const row = add(item,'div','','row');
       add(row,'span',name);
       add(row,'small',compact.format(stats.tokens));
-      const bar = add(item,'progress','');
-      bar.max = totals.tokens || 1;
-      bar.value = stats.tokens;
-      bar.setAttribute('aria-label',name + ' Token 占比');
+      const byModel = new Map(stats.modelTokens);
+      const segments = featured.map(({ name, color }) => ({ name, color, tokens:byModel.get(name) ?? 0 }))
+        .filter(segment => segment.tokens > 0);
+      const otherTokens = stats.tokens - segments.reduce((sum, segment) => sum + segment.tokens, 0);
+      if (otherTokens > 0) segments.push({ ...other, tokens:otherTokens });
+      const bar = add(item, 'div', '', 'project-bar');
+      const breakdown = segments.map(({ name, tokens }) => name + ' ' + tokens.toLocaleString('zh-CN') + ' Tokens');
+      bar.title = breakdown.join('\n');
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', [name, ...breakdown].join('，'));
+      for (const { color, tokens } of segments) {
+        const segment = add(bar, 'span', '');
+        segment.style.width = share(tokens) + '%';
+        segment.style.backgroundColor = color;
+      }
     }
     for (const project of projects.slice(0, detailLimit)) addProject(projectList, project);
     if (projects.length > detailLimit) {

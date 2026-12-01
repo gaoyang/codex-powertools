@@ -38,7 +38,7 @@ test('weekly quota uses the sampled reset hour and includes model and project to
   const p = report.serialize().quotaWeek;
   assert.equal(p.cells.at(-1).end,reset);
   assert.equal(p.totals.tokens,24);
-  assert.deepEqual(p.projects,[['demo',p.totals]]);
+  assert.deepEqual(p.projects,[['demo',{ ...p.totals, modelTokens:[['test',24]] }]]);
   assert.deepEqual(p.modelStats,[['test',p.totals]]);
   assert.equal(activityReport(now,+now-1).serialize().quotaWeek,undefined);
 });

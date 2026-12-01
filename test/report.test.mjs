@@ -71,16 +71,19 @@ test('custom dates include both local days and can reach beyond recent request h
     row('session_meta', { id, cwd:'/demo/project' }, dates[0]),
     ...dates.map((time, i) => row('token_usage_record', {
       thread_id:id, response_id:String(i), model:'sample', usage:{ total_tokens:10 }
-    }, time))
+    }, time)),
+    row('token_usage_record', {
+      thread_id:id, response_id:'mixed', model:'other', usage:{ total_tokens:7 }
+    }, dates[2])
   ].join('\n'));
   const report = await buildReport({ home, now:new Date(2026, 3, 1) });
   const selected = customPeriod(report.days, '2026-01-10', '2026-01-11');
   assert.equal(report.requests.length, 0);
-  assert.deepEqual(selected.cells.map(cell => cell.tokens), [10, 10]);
-  assert.equal(selected.totals.responses, 2);
-  assert.deepEqual(selected.models, [['sample', 20]]);
-  assert.deepEqual(selected.projects, [['project', selected.totals]]);
+  assert.deepEqual(selected.cells.map(cell => cell.tokens), [10, 17]);
+  assert.equal(selected.totals.responses, 3);
+  assert.deepEqual(selected.models, [['sample', 20], ['other', 7]]);
+  assert.deepEqual(selected.projects, [['project', { ...selected.totals, modelTokens:selected.models }]]);
   const year = customPeriod(report.days, '2025-04-01', '2026-03-31');
   assert.ok(year.cells.length <= 84);
-  assert.equal(year.totals.tokens, 40);
+  assert.equal(year.totals.tokens, 47);
 });

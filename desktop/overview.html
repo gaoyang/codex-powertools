@@ -130,7 +130,11 @@ article:has(.usage-more) { padding-block-end:5px }
 .project .row {font-size:12px}
 .project .row span {min-width:0;overflow-wrap:anywhere}
 .project .row small {white-space:nowrap}
-.project progress {height:4px}
+.project-legend {display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;margin:0 0 12px;padding:0;color:var(--muted);font-size:11px}
+.project-legend li {display:flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.project-legend li::before {content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--dot)}
+.project-bar {display:flex;height:6px;margin:6px 0;border-radius:999px;overflow:hidden;background:var(--idle)}
+.project-bar span {flex:none}
 .model small { display:block; margin-left:13px; font-size:10px; line-height:1.25 }
 .quota + .quota { margin-top:13px }
 .quota b { font-size:13px; font-weight:510 }
@@ -242,7 +246,7 @@ input[type=search]:focus-visible {outline:0}
       <article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
       <article id="quota-snapshot"><div class="sectionhead"><h2>额度快照</h2><small class="sample-time"></small></div><div class="items"></div></article>
     </div>
-    <article id="project-usage"><div class="sectionhead"><h2>项目用量</h2><small>按 Tokens 排序</small></div><div class="items"></div></article>
+    <article id="project-usage"><div class="sectionhead"><h2>项目用量</h2><small>按 Tokens 排序</small></div><ul class="project-legend" aria-label="模型配色" hidden></ul><div class="items"></div></article>
     <article id="model-stats"><div class="sectionhead"><h2>模型数据</h2></div><div class="table-wrap"><table><thead><tr><th>模型</th><th class="numeric">请求次数</th><th class="numeric">输入</th><th class="numeric">缓存命中</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div></article>
     </section>
   </section>

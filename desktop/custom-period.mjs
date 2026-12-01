@@ -8,9 +8,16 @@ export function customPeriod(dailyUsage, from, to) {
     for (const field of Object.keys(summary)) target[field] += summary[field];
   }
   function merge(target, rows) {
-    for (const [name, stats] of rows) {
+    for (const [name, { modelTokens, ...stats }] of rows) {
       if (!target.has(name)) target.set(name, blank());
-      add(target.get(name), stats);
+      const counts = target.get(name);
+      add(counts, stats);
+      if (modelTokens) {
+        counts.modelTokens ??= new Map();
+        for (const [model, tokens] of modelTokens) {
+          counts.modelTokens.set(model, (counts.modelTokens.get(model) ?? 0) + tokens);
+        }
+      }
     }
   }
   const cells = [];
@@ -36,5 +43,6 @@ export function customPeriod(dailyUsage, from, to) {
   }
   const ranked = map => [...map].sort((a,b) => b[1].tokens - a[1].tokens);
   const modelStats = ranked(models);
-  return { stepDays, cells, totals, modelStats, models:modelStats.map(([name,s]) => [name,s.tokens]), projects:ranked(projects) };
+  return { stepDays, cells, totals, modelStats, models:modelStats.map(([name,s]) => [name,s.tokens]),
+    projects:ranked(projects).map(([name, { modelTokens, ...stats }]) => [name, { ...stats, modelTokens:[...(modelTokens ?? [])] }]) };
 }

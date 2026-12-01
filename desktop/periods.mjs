@@ -3,12 +3,17 @@ const minute = 60_000;
 const counts = () => ({ tokens: 0, responses: 0, input: 0, output: 0, cached: 0 });
 const rangeCounts = () => ({ totals:counts(), models:new Map(), projects:new Map() });
 const ranked = map => [...map].sort((a,b) => b[1].tokens - a[1].tokens);
+const rankedProjects = map => ranked(map).map(([name, { modelTokens, ...stats }]) =>
+  [name, { ...stats, modelTokens:[...modelTokens] }]);
 
 function recordUsage({ totals, models, projects }, { u, model, legacy }, project, cell) {
   const name = model || '未知模型';
   if (!models.has(name)) models.set(name, counts());
-  if (!projects.has(project)) projects.set(project, counts());
-  for (const target of [totals, models.get(name), projects.get(project), ...(cell ? [cell] : [])]) {
+  if (!projects.has(project)) projects.set(project, { ...counts(), modelTokens:new Map() });
+  const projectStats = projects.get(project);
+  const tokens = projectStats.modelTokens;
+  tokens.set(name, (tokens.get(name) ?? 0) + u.total_tokens);
+  for (const target of [totals, models.get(name), projectStats, ...(cell ? [cell] : [])]) {
     target.tokens += u.total_tokens;
     target.responses += legacy ? 0 : 1;
     target.input += u.input_tokens;
@@ -27,7 +32,7 @@ export function dailyActivity() {
     },
     serialize() {
       return [...days].map(([start, day]) => ({
-        start, totals:day.totals, modelStats:ranked(day.models), projects:ranked(day.projects)
+        start, totals:day.totals, modelStats:ranked(day.models), projects:rankedProjects(day.projects)
       }));
     }
   };
@@ -82,7 +87,7 @@ export function activityReport(now, weeklyResetMs) {
     return Object.fromEntries(Object.entries(periods).map(([id, range]) => {
       const modelStats = ranked(range.models);
       return [id, { cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
-        modelStats, projects:ranked(range.projects) }];
+        modelStats, projects:rankedProjects(range.projects) }];
     }));
   }
   return { addRecord, serialize };
