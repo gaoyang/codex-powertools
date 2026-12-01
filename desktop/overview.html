@@ -39,12 +39,37 @@ nav button[aria-pressed=true],.usage-modes button[aria-pressed=true] { backgroun
 nav button:hover,.usage-modes button:hover { color:var(--text) }
 button:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
 .filters { margin:24px 0 19px }
-.filters:has(+ .custom-dates:not([hidden])) { margin-bottom:10px }
-.custom-dates,.custom-dates label { display:flex; align-items:center; gap:8px }
-.custom-dates { flex-wrap:wrap; margin-bottom:19px }
-.custom-dates input,.custom-dates button { font:inherit; color:inherit; min-height:32px; padding:4px 9px; border:1px solid var(--line); border-radius:9px; background:var(--surface) }
-.custom-dates label { font-size:12px; color:var(--muted) }
-.custom-dates button:hover { background:var(--raised) }
+.date-trigger {
+  display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:5px 10px;
+  border:1px solid var(--line); border-radius:9px; background:var(--surface); font-size:13px
+}
+.date-trigger svg { width:16px; height:16px; color:var(--muted) }
+.date-trigger:is(:hover,[aria-expanded=true]) { background:var(--raised) }
+.date-picker {
+  position-area:block-end span-inline-end; position-try-fallbacks:flip-inline, flip-block, flip-block flip-inline, --date-picker-center;
+  place-self:start; inset:auto; margin:6px 0 0; width:min(284px,calc(100vw - 24px));
+  max-height:calc(100vh - 24px); overflow:auto; overscroll-behavior:contain;
+  border:1px solid var(--line); border-radius:12px; padding:12px; background:var(--base); color:var(--text);
+  box-shadow:0 8px 24px #0003,0 2px 6px #0002
+}
+@position-try --date-picker-center { position-area:none; inset:0; margin:auto }
+.date-picker-nav { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px }
+.date-picker-nav button { display:grid; place-items:center; width:30px; height:32px; padding:0; border:0; border-radius:7px; background:none }
+.date-picker-nav svg { width:16px; height:16px }
+.date-picker-nav input {
+  min-width:0; width:66px; min-height:32px; padding:5px 7px; border:1px solid var(--line);
+  border-radius:9px; background:var(--surface); color:inherit; font:inherit; font-size:13px
+}
+.date-weekdays,.date-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center }
+.date-weekdays small { padding:5px 0 }
+.date-days { row-gap:2px }
+.date-days button { height:33px; padding:0; border:0; border-radius:7px; background:transparent; font-size:13px }
+.date-days [data-outside] { color:var(--muted) }
+.date-days [data-in-range] { border-radius:0; background:color-mix(in srgb,var(--blue) 20%,var(--base)); color:var(--text) }
+.date-days [data-endpoint] { border-radius:7px; background:var(--blue); color:var(--base); font-weight:650 }
+.date-picker button:hover:not(:disabled) { box-shadow:inset 0 0 0 1px var(--blue) }
+.date-days button:focus-visible { position:relative; z-index:1; outline-offset:-2px; outline-color:currentColor }
+.date-picker output { display:block; margin-top:8px; color:var(--muted); font-size:11px }
 .usage-modes { flex:none }
 .usage-modes button { white-space:nowrap }
 select { background:var(--surface); border:1px solid var(--line); border-radius:9px; padding:5px 10px; min-height:32px; max-width:100%; font-size:13px }
@@ -232,14 +257,21 @@ input[type=search]:focus-visible {outline:0}
         <button type="button" data-usage="current" aria-controls="usage-report">当前在线用量</button>
         <button type="button" data-usage="total" aria-controls="usage-report">本机总用量</button>
       </div>
-      <select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option><option value="custom">自定义</option></select>
+      <select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option><option value="last30">近 30 天</option><option value="custom">自定义</option></select>
       <small id="dates"></small>
+      <button type="button" class="date-trigger" popovertarget="date-picker" aria-haspopup="dialog" aria-expanded="false" hidden><span></span></button>
+      <div id="date-picker" class="date-picker" popover role="dialog" aria-label="自定义统计日期">
+        <div class="date-picker-nav">
+          <button type="button" data-month-step="-1" aria-label="上个月"></button>
+          <select id="date-month" aria-label="月份"></select>
+          <input id="date-year" type="number" min="1" max="9999" aria-label="年份">
+          <button type="button" data-month-step="1" aria-label="下个月"></button>
+        </div>
+        <div class="date-weekdays" aria-hidden="true"><small>一</small><small>二</small><small>三</small><small>四</small><small>五</small><small>六</small><small>日</small></div>
+        <div class="date-days" role="group" aria-label="选择日期"></div>
+        <output></output>
+      </div>
     </div>
-    <form class="custom-dates" aria-label="自定义统计日期" hidden>
-      <label>开始日期 <input id="date-from" type="date" required></label>
-      <label>结束日期 <input id="date-to" type="date" required></label>
-      <button type="submit">应用</button>
-    </form>
     <section id="usage-report" aria-label="用量统计">
 <div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
     <div class="breakdown">

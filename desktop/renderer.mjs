@@ -99,7 +99,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const $ = selector => view.querySelector(selector);
   const formatTime = t => new Date(t).toLocaleString('zh-CN', { hour12: false });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
-  const localDate = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  const localDate = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   function add(parent, tag, text, cls) {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -181,16 +181,16 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     axis.replaceChildren();
     const week = id === 'week' || id === 'quotaWeek';
     const month = id === 'month';
-    const custom = id === 'custom';
+    const daily = stepDays !== undefined;
     const weekdays = stepDays === 1;
     const offset = weekdays ? (new Date(cells[0].start).getDay() + 6) % 7 : 0;
-    const rows = custom ? 7 : 6;
+    const rows = daily ? 7 : 6;
     const columns = week ? 24 : Math.ceil((cells.length + offset) / rows);
-    const step = custom ? stepDays + ' 天' : week ? '1 小时' : month ? '4 小时' : '10 分钟';
-    const tickInterval = custom ? (columns > 8 ? 2 : 1) : month ? 5 : 4;
+    const step = daily ? stepDays + ' 天' : week ? '1 小时' : month ? '4 小时' : '10 分钟';
+    const tickInterval = daily ? (columns > 8 ? 2 : 1) : month ? 5 : 4;
     $('#granularity').textContent = '每格 ' + step;
-    calendar.toggleAttribute('data-daily', custom);
-    calendar.setAttribute('aria-label', custom ? '按日期查看活动' : '分时活动');
+    calendar.toggleAttribute('data-daily', daily);
+    calendar.setAttribute('aria-label', daily ? '按日期查看活动' : '分时活动');
     calendar.parentElement.style.setProperty('--columns', columns);
     const metric = $('#metric').value;
     const unit = $('#metric').selectedOptions[0].text;
@@ -217,8 +217,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.type = 'button';
       button.style.gridArea = (row + 1) + ' / ' + (column + 1);
       const startDate = localDate(new Date(c.start));
-      const endDate = localDate(new Date(c.end - (custom ? 1 : 0)));
-      button.dataset.interval = custom ? (startDate === endDate ? startDate : startDate + ' – ' + endDate)
+      const endDate = localDate(new Date(c.end - (daily ? 1 : 0)));
+      button.dataset.interval = daily ? (startDate === endDate ? startDate : startDate + ' – ' + endDate)
         : startDate + ' ' + clock(c.start) + ' – ' + (endDate === startDate ? '' : endDate + ' ') + clock(c.end);
       const future = c.start > snapshot;
       button.dataset.future = String(future);
@@ -231,7 +231,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.onclick = button.onfocus = button.onpointerenter = () => select(button, i);
       if (i === selectedIndex) select(button, i);
       if ((row === 0 || i === 0) && (column % tickInterval === 0 || column === columns - 1)) {
-        const tick = custom ? new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
+        const tick = daily ? new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
           : month ? (column + 1) + '日' : clock(c.start).slice(0, 5);
         add(axis, 'small', tick).style.gridColumn = column + 1;
       }
@@ -240,37 +240,149 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     labels.replaceChildren();
     const rowLabels = id === 'quotaWeek' ? cells.filter((_,i) => i % 24 === 0).map(c => new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}))
       : week || weekdays ? [...'一二三四五六日'].map(d => '周' + d)
-      : custom ? []
+      : daily ? []
       : month ? ['00时','04时','08时','12时','16时','20时'] : ['+00分','+10分','+20分','+30分','+40分','+50分'];
     for (const label of rowLabels) add(labels, 'small', label);
   }
   const quotaOption = $('#period option[value="quotaWeek"]');
-  const dateForm = $('.custom-dates');
-  const from = $('#date-from');
-  const to = $('#date-to');
+  const dateTrigger = $('.date-trigger');
+  const datePicker = $('#date-picker');
+  const dateMonth = $('#date-month');
+  const dateYear = $('#date-year');
+  const dateDays = $('.date-days');
+  const prevMonth = $('[data-month-step="-1"]');
+  const nextMonth = $('[data-month-step="1"]');
+  dateTrigger.prepend(glyph('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 4'));
+  prevMonth.append(glyph('m14 6-6 6 6 6'));
+  nextMonth.append(glyph('m10 6 6 6-6 6'));
+  for (let month = 0; month < 12; month++) dateMonth.add(new Option((month + 1) + ' 月', month));
   const defaultEnd = new Date(report.generatedAt);
   const defaultStart = new Date(defaultEnd);
   defaultStart.setDate(defaultStart.getDate() - 6);
   let customRange = state?.customRange ?? [localDate(defaultStart), localDate(defaultEnd)];
-  [from.value, to.value] = customRange;
-  to.min = from.value;
-  function syncDateLimits() {
-    from.max = to.max = localDate(new Date(report.generatedAt));
+  const latestDate = () => localDate(new Date(report.generatedAt));
+  const dayDate = value => new Date(value + 'T12:00:00');
+  const firstDate = '0001-01-01';
+  const dayLabel = new Intl.DateTimeFormat('zh-CN', { dateStyle:'full' });
+  let monthShown, rangeStart;
+  function showDateMonth(year, month, focusDate) {
+    const latest = latestDate();
+    const last = dayDate(latest);
+    const lastYear = last.getFullYear();
+    const lastMonth = last.getMonth();
+    const first = dayDate('2000-01-01');
+    first.setFullYear(year, month, 1);
+    if (+first > +last) first.setFullYear(lastYear, lastMonth, 1);
+    monthShown = first;
+    year = first.getFullYear();
+    month = first.getMonth();
+    dateMonth.value = month;
+    dateYear.value = year;
+    dateYear.max = lastYear;
+    for (const option of dateMonth.options) option.disabled = year === lastYear && Number(option.value) > lastMonth;
+    prevMonth.disabled = localDate(first) === firstDate;
+    nextMonth.disabled = year === lastYear && month === lastMonth;
+    const [start, end] = rangeStart ? [rangeStart, rangeStart] : customRange;
+    const selectedDay = dayDate(start);
+    const active = focusDate ?? (selectedDay.getFullYear() === year && selectedDay.getMonth() === month && start <= latest
+      ? start : localDate(first));
+    const offset = (first.getDay() + 6) % 7;
+    dateDays.replaceChildren();
+    for (let i = 0; i < 42; i++) {
+      const date = new Date(first);
+      date.setDate(1 + i - offset);
+      const day = localDate(date);
+      const selected = day >= start && day <= end;
+      const button = add(dateDays, 'button', date.getDate());
+      button.type = 'button';
+      button.dataset.date = day;
+      button.disabled = day < firstDate || day > latest;
+      button.tabIndex = day === active ? 0 : -1;
+      button.autofocus = day === active;
+      button.setAttribute('aria-label', dayLabel.format(date));
+      button.setAttribute('aria-pressed', selected);
+      button.toggleAttribute('data-outside', date.getMonth() !== month);
+      button.toggleAttribute('data-in-range', selected);
+      button.toggleAttribute('data-endpoint', day === start || day === end);
+    }
+    $('.date-picker output').textContent = rangeStart ? '选择结束日期' : '选择开始日期';
+    if (focusDate) dateDays.querySelector('[autofocus]')?.focus({ preventScroll:true });
   }
-  syncDateLimits();
+  datePicker.onbeforetoggle = event => {
+    const open = event.newState === 'open';
+    dateTrigger.setAttribute('aria-expanded', open);
+    if (!open) return;
+    rangeStart = undefined;
+    const date = dayDate(customRange[0]);
+    showDateMonth(date.getFullYear(), date.getMonth());
+  };
+  prevMonth.onclick = () => showDateMonth(monthShown.getFullYear(), monthShown.getMonth() - 1);
+  nextMonth.onclick = () => showDateMonth(monthShown.getFullYear(), monthShown.getMonth() + 1);
+  dateMonth.onchange = () => showDateMonth(monthShown.getFullYear(), Number(dateMonth.value));
+  function changeDateYear() {
+    const year = Math.trunc(dateYear.valueAsNumber || monthShown.getFullYear());
+    showDateMonth(Math.max(1, Math.min(Number(dateYear.max), year)), monthShown.getMonth());
+  }
+  dateYear.onchange = changeDateYear;
+  dateYear.onkeydown = event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    changeDateYear();
+  };
+  dateDays.onclick = event => {
+    const day = event.target.dataset.date;
+    if (!day) return;
+    if (!rangeStart) {
+      rangeStart = day;
+      const date = dayDate(day);
+      showDateMonth(date.getFullYear(), date.getMonth(), day);
+      return;
+    }
+    customRange = [rangeStart, day].sort();
+    datePicker.hidePopover();
+    lastPeriod = undefined;
+    render();
+  };
+  dateDays.onkeydown = event => {
+    const offsets = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7 };
+    const offset = offsets[event.key];
+    if (!offset || !event.target.dataset.date) return;
+    event.preventDefault();
+    const date = dayDate(event.target.dataset.date);
+    date.setDate(date.getDate() + offset);
+    const day = localDate(date);
+    if (day >= firstDate && day <= latestDate()) showDateMonth(date.getFullYear(), date.getMonth(), day);
+  };
   if (state?.period) $('#period').value = state.period;
   if (state?.metric) $('#metric').value = state.metric;
   function render() {
     const { periods, days, generatedAt, quota } = overviewReport();
     quotaOption.hidden = !periods.quotaWeek;
-    if ($('#period').value !== 'custom' && !periods[$('#period').value]) $('#period').value = 'week';
+    const selectedPeriod = $('#period').value;
+    if (!['custom', 'last30'].includes(selectedPeriod) && !periods[selectedPeriod]) $('#period').value = 'week';
     const period = $('#period').value;
-    dateForm.hidden = period !== 'custom';
-    const { cells, totals, models, projects, modelStats, stepDays } = period === 'custom'
-      ? customPeriod(days, ...customRange) : periods[period];
+    const custom = period === 'custom';
+    dateTrigger.hidden = !custom;
+    $('#dates').hidden = custom;
+    if (!custom) datePicker.hidePopover();
+    let dateRange = custom ? customRange : null;
+    if (period === 'last30') {
+      const endDay = new Date(generatedAt);
+      const startDay = new Date(endDay);
+      startDay.setDate(startDay.getDate() - 29);
+      dateRange = [localDate(startDay), localDate(endDay)];
+    }
+    const { cells, totals, models, projects, modelStats, stepDays } = dateRange
+      ? customPeriod(days, ...dateRange) : periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
-    $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
-      : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
+    if (custom) {
+      const label = customRange.join(' — ');
+      dateTrigger.querySelector('span').textContent = label;
+      dateTrigger.setAttribute('aria-label', '自定义统计日期，' + label);
+    } else {
+      $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
+        : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
+    }
     const snapshot = Date.parse(generatedAt);
     const series = cells.filter(c => c.start <= snapshot);
     $('.grid').replaceChildren();
@@ -382,6 +494,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   $('[data-usage="current"]').textContent = '当前' + mode + '用量';
   function selectTab(next) {
     if (tab !== next) host.scrollTop = 0;
+    if (next !== 'overview') datePicker.hidePopover();
     tab = next;
     for (const button of view.querySelectorAll('[data-tab]')) {
       const selected = button.dataset.tab === tab;
@@ -414,13 +527,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   };
   $('#period').onchange = render;
   $('#metric').onchange = render;
-  from.oninput = () => { to.min = from.value; };
-  dateForm.onsubmit = event => {
-    event.preventDefault();
-    customRange = [from.value, to.value];
-    lastPeriod = undefined;
-    render();
-  };
   selectTab(tab);
 
   function open() {
@@ -433,6 +539,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     $('h1').focus({ preventScroll: true });
   }
   function close() {
+    datePicker.hidePopover();
     host.remove();
     appearance.sync();
     entry.removeAttribute('aria-current');
@@ -446,6 +553,12 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.stopPropagation();
     if (view.querySelector('select:open') || event.target.closest?.('option')) return;
+    if (datePicker.matches(':popover-open')) {
+      event.preventDefault();
+      datePicker.hidePopover();
+      dateTrigger.focus({ preventScroll:true });
+      return;
+    }
     close();
     entry.focus();
   });
@@ -487,9 +600,12 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     instance: payload.instance,
     visible: () => entry.getBoundingClientRect().width > 0,
     update(next, nextCurrent) {
+      const previousLimit = latestDate();
       report = next;
       currentReport = nextCurrent;
-      syncDateLimits();
+      if (datePicker.matches(':popover-open') && latestDate() !== previousLimit) {
+        showDateMonth(monthShown.getFullYear(), monthShown.getMonth(), view.activeElement?.dataset.date);
+      }
       records.update(next);
       appearance.setQuota(next.quota);
       selectTab(tab);
