@@ -54,32 +54,43 @@ export function installRecords(view, report) {
     $('#next').disabled = (page+1)*pageSize >= rows.length;
     $('.pager output').textContent = '近 31 天 · ' + (rows.length ? (page*pageSize+1)+'–'+Math.min((page+1)*pageSize,rows.length)+' / ' : '') + number.format(rows.length) + ' 条';
   }
+  function appendQuotaWindows(windows, sample) {
+    for (const w of [sample.primary,sample.secondary].filter(Boolean)) {
+      const box = el('div',null,'quota');
+      const title = w.minutes === 300 ? '5 小时额度' : w.minutes === 10080 ? '每周额度' : w.minutes ? w.minutes + ' 分钟额度' : '额度窗口';
+      const remaining = Math.max(0,Math.min(100,100-w.used));
+      const expired = w.resetsAt && w.resetsAt * 1000 <= Date.now();
+      const label = el('div',null,'row');
+      label.append(el('b',title),el('strong',(expired ? '采样时剩余 ' : '剩余 ')+Number(remaining.toFixed(1))+'%',expired ? 'expired' : ''));
+      const bar = el('progress');
+      bar.max = 100;
+      bar.value = remaining;
+      bar.setAttribute('aria-label',title + '剩余比例');
+      box.append(label,bar,el('time',w.resetsAt ? (expired ? '已过重置时间 · ' : '重置于 ') + fullDate(w.resetsAt*1000) : '未提供重置时间'));
+      windows.append(box);
+    }
+  }
+  function quotaSnapshot(sample) {
+    const list = $('#quota-snapshot .items');
+    $('#quota-snapshot .sample-time').textContent = sample ? '采样于 ' + fullDate(sample.at) : '';
+    list.replaceChildren();
+    if (sample) appendQuotaWindows(list, sample);
+    else list.append(el('small','本机日志尚无额度采样。'));
+  }
   function quotas() {
     const list = $('#quota .items');
+    const limits = report.limits;
     list.replaceChildren();
-    for (const sample of report.limits) {
+    for (const sample of limits) {
       const card = el('article',null,'quota-group');
       const head = el('header');
       head.append(el('b',sample.limitId || 'Codex'),el('small','采样于 '+ fullDate(sample.at)));
       const windows = el('div',null,'quota-windows');
-      for (const w of [sample.primary,sample.secondary].filter(Boolean)) {
-        const box = el('div',null,'quota');
-        const title = w.minutes === 300 ? '5 小时额度' : w.minutes === 10080 ? '每周额度' : w.minutes ? w.minutes + ' 分钟额度' : '额度窗口';
-        const remaining = Math.max(0,Math.min(100,100-w.used));
-        const expired = w.resetsAt && w.resetsAt * 1000 <= Date.now();
-        const label = el('div',null,'row');
-        label.append(el('b',title),el('strong',(expired ? '采样时剩余 ' : '剩余 ')+Number(remaining.toFixed(1))+'%',expired ? 'expired' : ''));
-        const bar = el('progress');
-        bar.max = 100;
-        bar.value = remaining;
-        bar.setAttribute('aria-label',title + '剩余比例');
-        box.append(label,bar,el('time',w.resetsAt ? (expired ? '已过重置时间 · ' : '重置于 ') + fullDate(w.resetsAt*1000) : '未提供重置时间'));
-        windows.append(box);
-      }
+      appendQuotaWindows(windows, sample);
       card.append(head,windows);
       list.append(card);
     }
-    if (!report.limits.length) list.append(el('article','本机日志尚无额度采样。','empty'));
+    if (!limits.length) list.append(el('article','本机日志尚无额度采样。','empty'));
   }
   function reset() { page = 0; requests(); }
   $('#query').oninput = reset;
@@ -87,5 +98,5 @@ export function installRecords(view, report) {
   $('#prev').onclick = () => { page--; requests(); };
   $('#next').onclick = () => { page++; requests(); };
   filters();
-  return { requests, quotas, update(next) { report = next; filters(); } };
+  return { requests, quotas, quotaSnapshot, update(next) { report = next; filters(); } };
 }

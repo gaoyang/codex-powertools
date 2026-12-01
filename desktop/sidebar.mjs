@@ -1,43 +1,56 @@
+import { watch } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
-import { buildReport } from './report.mjs';
-import { runOnCodexPages } from './cdp.mjs';
-import { installSidebar } from './renderer.mjs';
-import { installRecords } from './requests-quota.mjs';
-import { installAppearance } from './appearance.mjs';
-import { mountComposerBeam } from './composer-beam.mjs';
-import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
+import { isMainThread, Worker, workerData } from 'node:worker_threads';
+
+function watchSidebar(values) {
+  function start() {
+    const worker = new Worker(new URL(import.meta.url), { workerData: values });
+    worker.on('error', err => console.error(err));
+    return worker;
+  }
+  let worker, timer;
+  let reload = Promise.resolve();
+  function scheduleReload() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      reload = reload.then(async () => {
+        await worker.terminate();
+        console.log('Powertools 源码已更新 · 重新挂载');
+        worker = start();
+      }).catch(err => console.error(err));
+    }, 150);
+  }
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  const reportWatchError = err => console.error('无法监听 Powertools 源码：' + err.message);
+  try {
+    watch(new URL('./', import.meta.url), { ...options, recursive: true }, (event, file) => {
+      if (!file || (/\.(mjs|html|css)$/.test(file) && !/^(preview(?:-responses)?|composer-border)\.mjs$/.test(file))) scheduleReload();
+    }).on('error', reportWatchError);
+    watch(new URL('../marketplace/plugins/powertools/', import.meta.url), options, (event, file) => {
+      if (!file || file === 'history.mjs') scheduleReload();
+    }).on('error', reportWatchError);
+    worker = start();
+  } catch (err) {
+    controller.abort();
+    throw err;
+  }
+}
 
 async function main() {
-  const { values } = parseArgs({ options: { port: { type:'string' }, home: { type:'string' },
-    remove: { type:'boolean' }, watch: { type:'boolean' } } });
-  if (values.remove) {
-    for (const r of await runOnCodexPages(values.port,installSidebar,null)) console.log(r.removed ? '已移除 Powertools' : '此页面未挂载 Powertools');
+  const values = isMainThread ? parseArgs({ options: { port: { type:'string' }, home: { type:'string' },
+    remove: { type:'boolean' }, watch: { type:'boolean' }, 'preview-home': { type:'string' },
+    offline: { type:'boolean' } } }).values : workerData;
+  if (isMainThread && values.watch && !values.remove) {
+    watchSidebar(values);
     return;
   }
-  const [template, beamCss] = await Promise.all(['./overview.html','./vendor/agy/sidebar-beam.css']
-    .map(file => readFile(new URL(file,import.meta.url),'utf8')));
-  const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram];
-  const cache = values.watch ? new Map() : undefined;
-  let status = '', report;
-  do {
-    let interval = 30000;
-    try {
-      if (!report || Date.now() - Date.parse(report.generatedAt) >= 30000) report = await buildReport({ home:values.home, cache });
-      const results = await runOnCodexPages(values.port,installSidebar,{ instance, template, beamCss, report },helpers);
-      const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';
-      if (message !== status) console.log(message);
-      status = message;
-    } catch (err) {
-      if (!values.watch) throw err;
-      interval = 2000;
-      if (status !== err.message) console.error(err.message + ' · 等待重新连接');
-      status = err.message;
-    }
-    if (values.watch) await delay(interval);
-  } while (values.watch);
+  const { mountSidebar } = await import('./mount-sidebar.mjs');
+  await mountSidebar(values);
 }
-main().catch(err => { console.error(err.message); process.exitCode = 1; });
+
+main().catch(err => {
+  if (!isMainThread) throw err;
+  console.error(err.message);
+  process.exitCode = 1;
+});

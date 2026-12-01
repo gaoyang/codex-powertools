@@ -1,5 +1,5 @@
 // Runs in the Codex renderer. Only the working indicator and composer controls are inspected.
-export function installAppearance(view, css, limit, mountComposer, createProgram) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview) {
   const key = 'codex-powertools.appearance.v1';
   const defaults = { composer:true, sidebar:true, composerPalette:'accent', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
@@ -31,14 +31,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css + '\n@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-play-state:paused!important;animation-delay:-1.3s!important}}');
   const decorations = new Map();
-  const force = { composer:false, sidebar:false };
+  const force = { composer: Boolean(preview?.composer && settings.composer), sidebar: Boolean(preview?.sidebar && settings.sidebar) };
+  let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
   const rootStyle = document.createElement('style');
   rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}';
-  document.head.append(rootStyle);
   const probe = document.createElement('span');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;color:var(--color-token-focus-border,var(--color-text-info,#367ff5))';
-  document.body.append(probe);
   function colors(name) {
     if (name === 'custom') return settings.custom;
     if (name === 'quota') {
@@ -55,7 +54,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     layer.setAttribute('aria-hidden','true');
     layer.dataset.cptBeam = kind;
     layer.style.cssText = 'position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;display:block';
-    if (getComputedStyle(target).position === 'static') target.setAttribute('data-cpt-beam-position','');
+    const style = getComputedStyle(target);
+    if (kind === 'composer' && style.overflow !== 'visible') layer.style.overflow = 'clip';
+    if (style.position === 'static') target.setAttribute('data-cpt-beam-position','');
     target.append(layer);
     const root = layer.attachShadow({ mode:'open' });
     let composer;
@@ -83,6 +84,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const workingRow = '[data-app-action-sidebar-thread-row]';
   const stop = 'button:is([aria-label="Stop"],[aria-label="停止"],[aria-label="停止生成"],[data-testid="stop-button"])';
   function sync() {
+    if (!attached) return;
     const wanted = new Map();
     const rows = [...document.querySelectorAll(workingRow)];
     // Codex uses role=status on the working spinner. Other row indicators use role=img or plain text.
@@ -90,8 +92,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
     if (settings.composer) {
       for (const root of document.querySelectorAll('[data-codex-composer-root]')) {
-        const frame = root.querySelector('[data-composer-input]') || root;
-        if ((force.composer || active || root.querySelector(stop)) && frame.querySelector('textarea,[contenteditable="true"]')) wanted.set(frame,'composer');
+        if (!force.composer && !active && !root.querySelector(stop)) continue;
+        // The home composer rounds its body. A thread rounds the surrounding scroll container.
+        const surface = root.querySelector('[data-composer-surface-variant]');
+        const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
+          root.querySelector('[data-composer-body]') || root.querySelector('[data-composer-input]') || root;
+        if (frame.querySelector('textarea,[contenteditable="true"]')) wanted.set(frame,'composer');
       }
     }
     if (settings.sidebar) {
@@ -185,12 +191,18 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   view.querySelector('#sidebar-style').onchange = e => save('sidebarStyle',e.target.value);
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
-  window.addEventListener('storage',storage);
-  paint();
-  return { sync, setQuota(next) { limit = next; sync(); }, dispose() {
+  function dispose() {
     window.removeEventListener('storage',storage);
     for (const [target, entry] of decorations) remove(target,entry);
     rootStyle.remove();
     probe.remove();
-  } };
+  }
+  function attach() {
+    document.head.append(rootStyle);
+    document.body.append(probe);
+    try { paint(); } catch (err) { dispose(); throw err; }
+    window.addEventListener('storage',storage);
+    attached = true;
+  }
+  return { attach, sync, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

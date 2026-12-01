@@ -1,0 +1,69 @@
+import { lstat, readdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { defaultHome } from '../marketplace/plugins/powertools/history.mjs';
+import { buildReport } from './report.mjs';
+import { runOnCodexPages } from './cdp.mjs';
+import { installSidebar } from './renderer.mjs';
+import { installRecords } from './requests-quota.mjs';
+import { customPeriod } from './custom-period.mjs';
+import { installAppearance } from './appearance.mjs';
+import { mountComposerBeam } from './composer-beam.mjs';
+import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
+
+async function localHomes(current, home) {
+  const root = tmpdir();
+  const entries = await readdir(root, { withFileTypes: true });
+  const others = await Promise.all(entries
+    .filter(entry => entry.isDirectory() && /^codex-powertools-[a-z0-9]{6}$/i.test(entry.name))
+    .map(async entry => {
+      const dir = path.join(root, entry.name);
+      const codex = path.join(dir, 'codex');
+      const [data, profile] = await Promise.all([codex, path.join(dir, 'profile')]
+        .map(file => lstat(file).catch(() => null)));
+      return data?.isDirectory() && profile?.isDirectory() ? codex : null;
+    }));
+  return [home, current, ...others.filter(Boolean)];
+}
+
+export async function mountSidebar(values) {
+  if (values.remove) {
+    for (const r of await runOnCodexPages(values.port,installSidebar,null)) console.log(r.removed ? '已移除 Powertools' : '此页面未挂载 Powertools');
+    return;
+  }
+  const [template, beamCss] = await Promise.all(['./overview.html','./vendor/agy/sidebar-beam.css']
+    .map(file => readFile(new URL(file,import.meta.url),'utf8')));
+  const instance = randomUUID();
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod];
+  const cache = values.watch ? new Map() : undefined;
+  const currentCache = values.watch ? new Map() : undefined;
+  const home = values.home ?? defaultHome();
+  const currentHome = values['preview-home'] ?? home;
+  let status = '', report, currentReport;
+  do {
+    let interval = 30000;
+    try {
+      if (!report || Date.now() - Date.parse(report.generatedAt) >= 30000) {
+        const homes = await localHomes(currentHome, home);
+        const now = new Date();
+        [report, currentReport] = await Promise.all([
+          buildReport({ homes, cache, now }),
+          buildReport({ home:currentHome, cache:currentCache, now })
+        ]);
+      }
+      const results = await runOnCodexPages(values.port,installSidebar,
+        { instance, template, beamCss, report, currentReport, offline:values.offline },helpers);
+      const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';
+      if (message !== status) console.log(message);
+      status = message;
+    } catch (err) {
+      if (!values.watch) throw err;
+      interval = 2000;
+      if (status !== err.message) console.error(err.message + ' · 等待重新连接');
+      status = err.message;
+    }
+    if (values.watch) await delay(interval);
+  } while (values.watch);
+}

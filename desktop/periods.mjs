@@ -1,6 +1,37 @@
 // Cells are chronological here; the renderer places them on the appropriate axes.
 const minute = 60_000;
 const counts = () => ({ tokens: 0, responses: 0, input: 0, output: 0, cached: 0 });
+const rangeCounts = () => ({ totals:counts(), models:new Map(), projects:new Map() });
+const ranked = map => [...map].sort((a,b) => b[1].tokens - a[1].tokens);
+
+function recordUsage({ totals, models, projects }, { u, model, legacy }, project, cell) {
+  const name = model || '未知模型';
+  if (!models.has(name)) models.set(name, counts());
+  if (!projects.has(project)) projects.set(project, counts());
+  for (const target of [totals, models.get(name), projects.get(project), ...(cell ? [cell] : [])]) {
+    target.tokens += u.total_tokens;
+    target.responses += legacy ? 0 : 1;
+    target.input += u.input_tokens;
+    target.output += u.output_tokens;
+    target.cached += u.cached_input_tokens;
+  }
+}
+
+export function dailyActivity() {
+  const days = new Map();
+  return {
+    addRecord(record, project) {
+      const day = new Date(record.time).setHours(0, 0, 0, 0);
+      if (!days.has(day)) days.set(day, rangeCounts());
+      recordUsage(days.get(day), record, project);
+    },
+    serialize() {
+      return [...days].map(([start, day]) => ({
+        start, totals:day.totals, modelStats:ranked(day.models), projects:ranked(day.projects)
+      }));
+    }
+  };
+}
 
 export function activityReport(now, weeklyResetMs) {
   const snapshot = now.getTime();
@@ -12,7 +43,7 @@ export function activityReport(now, weeklyResetMs) {
   const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   function period(edges) {
     return { cells: edges.slice(1).map((end, i) => ({ start: edges[i], end, ...counts() })),
-      totals: counts(), models: new Map(), projects: new Map() };
+      ...rangeCounts() };
   }
   function tenMinutes(start, end) {
     const edges = [];
@@ -29,10 +60,11 @@ export function activityReport(now, weeklyResetMs) {
   if (weeklyResetMs > snapshot && weeklyResetMs - weekMs <= snapshot) {
     periods.quotaWeek = period(Array.from({ length:169 }, (_,i) => weeklyResetMs - weekMs + i * 60 * minute));
   }
-  function addRecord({ time, u, model, legacy }, project = '') {
+  function addRecord(record, project = '') {
+    const { time } = record;
     if (time > snapshot) return;
     for (const [id, range] of Object.entries(periods)) {
-      const { cells, totals, models, projects } = range;
+      const { cells } = range;
       if (time < cells[0].start || time > cells.at(-1).end) continue;
       // Half-open bins, with the exact snapshot included in the last rolling bin.
       let lo = 0, hi = cells.length - 1;
@@ -43,20 +75,10 @@ export function activityReport(now, weeklyResetMs) {
       }
       const cell = cells[lo];
       if (time >= cell.end && id !== 'rolling') continue;
-      const name = model || '未知模型';
-      if (!models.has(name)) models.set(name, counts());
-      if (!projects.has(project)) projects.set(project, counts());
-      for (const target of [cell, totals, models.get(name), projects.get(project)]) {
-        target.tokens += u.total_tokens;
-        target.responses += legacy ? 0 : 1;
-        target.input += u.input_tokens;
-        target.output += u.output_tokens;
-        target.cached += u.cached_input_tokens;
-      }
+      recordUsage(range, record, project, cell);
     }
   }
   function serialize() {
-    const ranked = map => [...map].sort((a,b) => b[1].tokens - a[1].tokens);
     return Object.fromEntries(Object.entries(periods).map(([id, range]) => {
       const modelStats = ranked(range.models);
       return [id, { cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),

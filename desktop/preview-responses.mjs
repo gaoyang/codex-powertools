@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { watch } from 'node:fs';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 const model = 'powertools-preview';
 const text = '本地预览测试回复。Local preview test response.';
 
-function streamReply(response) {
+function streamReply(response, model) {
   const reply = {
     id: 'resp_' + randomUUID(), object: 'response', model,
     created_at: Math.floor(Date.now() / 1000), status: 'in_progress', output: []
@@ -41,16 +44,52 @@ function streamReply(response) {
   response.once('close', () => clearTimeout(timer));
 }
 
+export function handlePreviewResponse(request, response, model) {
+  if (request.method !== 'POST' || request.url !== '/v1/responses') {
+    response.writeHead(404).end();
+    return;
+  }
+  request.once('end', () => streamReply(response, model));
+  request.resume();
+}
+
 export async function startPreviewResponses() {
-  const server = createServer((request, response) => {
-    if (request.method !== 'POST' || request.url !== '/v1/responses') {
-      response.writeHead(404).end();
-      return;
-    }
-    request.once('end', () => streamReply(response));
-    request.resume();
+  let handle = handlePreviewResponse;
+  let timer;
+  let revision = 0;
+  const file = path.basename(fileURLToPath(import.meta.url));
+  const watcher = watch(new URL('./', import.meta.url), (event, changed) => {
+    if (changed && changed !== file) return;
+    const next = ++revision;
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        const source = new URL(import.meta.url);
+        source.searchParams.set('reload', next);
+        const updated = await import(source.href);
+        if (next !== revision) return;
+        if (typeof updated.handlePreviewResponse !== 'function') throw Error('缺少 handlePreviewResponse 导出');
+        handle = updated.handlePreviewResponse;
+        console.log('离线测试回复已热更新');
+      } catch (err) {
+        if (next === revision) console.error('离线测试回复加载失败：' + err.message);
+      }
+    }, 150);
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  watcher.on('error', err => console.error('无法监听离线测试回复：' + err.message));
+  function stop() {
+    watcher.close();
+    clearTimeout(timer);
+    revision++;
+  }
+  const server = createServer((request, response) => handle(request, response, model));
+  server.once('close', stop);
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+  } catch (err) {
+    stop();
+    throw err;
+  }
   return { server, model, url: `http://127.0.0.1:${server.address().port}/v1` };
 }

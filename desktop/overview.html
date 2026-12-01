@@ -17,9 +17,9 @@
 }
 * { box-sizing:border-box }
 main { max-width:1180px; margin:auto; padding:44px clamp(18px,3.2vw,52px) 32px }
-header,.brand,.headingActions,nav,.filters,.sectionhead,.row,.tile-head,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
+header,.brand,nav,.usage-modes,.filters,.sectionhead,.row,.tile-head,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
 header,.sectionhead,.row,.tile-head { justify-content:space-between }
-header,.headingActions,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
+header,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
 h1,h2,h3,p { margin:0 }
 h1 { font-size:clamp(21px,2vw,26px); font-weight:670; letter-spacing:-.045em }
 h1:focus { outline:none }
@@ -32,15 +32,42 @@ h3 { font-size:14px; font-weight:510 }
 .glyph { width:31px; height:31px; border-radius:9px }
 .glyph svg { width:17px; height:17px }
 button,select { font:inherit; color:inherit; cursor:pointer }
-nav { gap:2px; border:1px solid var(--line); padding:3px; border-radius:999px; background:var(--surface) }
-nav button,#back { border:0; border-radius:999px; padding:5px 14px; background:transparent; color:var(--muted) }
-nav button[aria-pressed=true] { background:var(--idle); color:var(--text) }
-nav button:hover,#back:hover { color:var(--text); background:var(--raised) }
-#back { border:1px solid var(--line) }
+nav,.usage-modes { gap:2px; border:1px solid var(--line); padding:3px; border-radius:10px; background:var(--raised) }
+nav button,.usage-modes button { border:0; border-radius:7px; font-size:13px; padding:5px 11px; background:transparent; color:var(--muted) }
+nav button[aria-pressed=true],.usage-modes button[aria-pressed=true] { background:var(--base); color:var(--text); box-shadow:0 1px 3px #0002 }
+nav button:hover,.usage-modes button:hover { color:var(--text) }
 button:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
 .filters { margin:24px 0 19px }
-select { background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:5px 8px }
-#metric { font-size:12px }
+.filters:has(+ .custom-dates:not([hidden])) { margin-bottom:10px }
+.custom-dates,.custom-dates label { display:flex; align-items:center; gap:8px }
+.custom-dates { flex-wrap:wrap; margin-bottom:19px }
+.custom-dates input,.custom-dates button { font:inherit; color:inherit; min-height:32px; padding:4px 9px; border:1px solid var(--line); border-radius:9px; background:var(--surface) }
+.custom-dates label { font-size:12px; color:var(--muted) }
+.custom-dates button:hover { background:var(--raised) }
+.usage-modes { flex:none }
+.usage-modes button { white-space:nowrap }
+select { background:var(--surface); border:1px solid var(--line); border-radius:9px; padding:5px 10px; min-height:32px; max-width:100%; font-size:13px }
+select:hover:not(:disabled),select:open { background:var(--raised) }
+@supports (appearance:base-select) {
+  select,select::picker(select) { appearance:base-select }
+  select { gap:12px }
+  select::picker-icon {
+    content:""; width:7px; height:7px; margin:2px 2px 0 auto;
+    border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg)
+  }
+  select:open::picker-icon { transform:rotate(225deg); margin-top:6px }
+  select::picker(select) {
+    margin-block:5px; padding:4px; min-width:max(anchor-size(width),110px);
+    max-width:min(340px,calc(100vw - 20px)); max-height:min(320px,60vh);
+    border:1px solid var(--line); border-radius:11px;
+    background:var(--base); color:var(--text); box-shadow:0 8px 24px #0002,0 2px 6px #0001
+  }
+  option { gap:10px; padding:6px 9px; border-radius:6px; overflow-wrap:anywhere }
+  option[hidden] { display:none }
+  option:hover,option:focus-visible { background:var(--raised) }
+  option:checked { color:var(--text); font-weight:600; background:color-mix(in srgb,var(--blue) 12%,var(--base)) }
+  option::checkmark { order:1; margin-inline-start:auto; color:var(--blue) }
+}
 .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
 .tile,article { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:19px 21px }
 .tile { overflow:hidden; background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 3%,var(--surface)),var(--surface) 80%) }
@@ -52,6 +79,7 @@ article { margin-top:14px }
 .heat-scroll { overflow-x:auto; padding:3px }
 .heat-layout { display:grid; grid-template-columns:34px 1fr; gap:6px 8px; min-width:570px }
 .calendar,.heat-axis { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:4px }
+.calendar[data-daily] { grid-template-rows:repeat(7,18px) }
 .calendar button { width:100%; height:18px; border:0; border-radius:4px; background:var(--cell); padding:0 }
 .calendar button[data-future=true] { background:color-mix(in srgb,var(--idle) 28%,var(--surface)); box-shadow:inset 0 0 0 1px var(--line) }
 .calendar button[aria-pressed=true] { outline:1.5px solid var(--text); outline-offset:0 }
@@ -62,9 +90,12 @@ article { margin-top:14px }
 .activity-detail output { font-size:12px; font-weight:600 }
 .scale { gap:4px; color:var(--muted); font-size:11px; margin-left:auto }
 .scale i { width:10px; height:10px; border-radius:3px }
+.breakdown { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.breakdown article { border-radius:15px; min-width:0 }
+.breakdown .sectionhead { min-height:23px }
 .model-content { display:flex; align-items:center; gap:clamp(12px,2vw,32px) }
 .model-content .items { flex:1; min-width:0 }
-#model-ring { width:94px; aspect-ratio:1; flex:none; border-radius:50%; padding:8px }
+#model-ring { width:88px; aspect-ratio:1; flex:none; border-radius:50%; padding:7px }
 #model-ring div { height:100%; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface) }
 #model-ring strong { font-size:16px; letter-spacing:-.04em }
 .model { padding:5px 0 }
@@ -96,18 +127,13 @@ main > header {position:sticky;top:0;z-index:4;background:var(--base);padding-bl
 .custom-colors {justify-content:flex-start}
 .custom-colors span {margin-right:auto}
 .custom-colors input {width:28px;height:24px;border:1px solid var(--line);background:none;border-radius:6px;cursor:pointer;padding:0}
-.headingActions {gap:8px}
-nav {border-radius:10px;background:var(--raised);gap:2px}
-nav button {border-radius:7px;font-size:13px;padding:5px 11px}
-nav button[aria-pressed=true] {background:var(--base);box-shadow:0 1px 3px #0002}
-#back {width:33px;height:33px;padding:0;display:grid;place-items:center}
 .brand-icon {color:var(--text);background:var(--raised)}
 #requests,#quota,#settings {margin-top:24px}
 #requests article,.quota-group,.setting {padding:0;overflow:hidden}
 .toolbar,.pager,.quota-meta,.setting-head,.option,.pills,.palettes,.sample,.speed {display:flex;align-items:center;gap:10px}
 .toolbar,.palettes,.option {flex-wrap:wrap}
 .toolbar {margin-bottom:13px}
-.toolbar select, .search {border:1px solid var(--line);border-radius:20px;background:var(--raised);min-height:32px}
+.search {border:1px solid var(--line);border-radius:9px;background:var(--surface);min-height:32px}
 .search {display:flex;align-items:center;gap:7px;min-width:130px;flex:1;padding:0 10px;color:var(--muted)}
 .search svg {width:15px}
 .search:focus-within {outline:2px solid var(--blue)}
@@ -116,7 +142,7 @@ nav button[aria-pressed=true] {background:var(--base);box-shadow:0 1px 3px #0002
 .table-wrap {overflow:auto}
 #requests .table-wrap {max-height:clamp(240px,62vh,800px)}
 #requests th {position:sticky;top:0;z-index:1}
-@container(max-width:365px){nav{flex-wrap:wrap}.headingActions{gap:4px}nav button{padding:4px 8px}}
+@container(max-width:365px){nav{flex-wrap:wrap}nav button{padding:4px 8px}}
 table {width:100%;border-collapse:collapse;text-align:left;font-size:12px}
 th,td {padding:10px 13px;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:450}
 th {font-size:11px;color:var(--muted);background:var(--raised)}
@@ -138,6 +164,8 @@ button:disabled {cursor:default}
 .quota + .quota {margin:0}
 .quota time {color:var(--muted)}
 .quota .expired {color:var(--muted)}
+#quota-snapshot .quota + .quota {margin-top:16px}
+#quota-snapshot .quota progress {height:5px;margin:6px 0}
 .setting-head,.option {justify-content:space-between}
 .setting-head small {display:block;margin-top:3px}
 .switch {appearance:none;flex:none;width:33px;height:20px;border:1px solid var(--line);border-radius:20px;background:var(--idle);cursor:pointer;position:relative}
@@ -159,17 +187,36 @@ fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
 input:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
 input[type=search]:focus-visible {outline:0}
 @container(max-width:700px){main{padding:24px 16px}.option{align-items:flex-start}.palettes{max-width:100%}.sectionhead{gap:6px}}
+@container(max-width:780px){.breakdown{grid-template-columns:minmax(0,1fr);row-gap:0}}
+@container(max-width:380px){.model-content{flex-wrap:wrap}.model-content .items{flex-basis:100%}}
 </style>
 <main aria-label="Codex Powertools">
   <header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div>
-    <div class="headingActions"><nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav><button id="back" aria-label="返回工作区" title="返回工作区 (Esc)"></button></div>
+    <nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav>
   </header>
   <section id="overview">
-<div class="filters"><select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option></select><small id="dates"></small></div>
+    <div class="filters">
+      <div class="usage-modes" role="group" aria-label="用量统计范围">
+        <button type="button" data-usage="current" aria-controls="usage-report">当前在线用量</button>
+        <button type="button" data-usage="total" aria-controls="usage-report">本机总用量</button>
+      </div>
+      <select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option><option value="custom">自定义</option></select>
+      <small id="dates"></small>
+    </div>
+    <form class="custom-dates" aria-label="自定义统计日期" hidden>
+      <label>开始日期 <input id="date-from" type="date" required></label>
+      <label>结束日期 <input id="date-to" type="date" required></label>
+      <button type="submit">应用</button>
+    </form>
+    <section id="usage-report" aria-label="用量统计">
 <div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
-<article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
+    <div class="breakdown">
+      <article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
+      <article id="quota-snapshot"><div class="sectionhead"><h2>额度快照</h2><small class="sample-time"></small></div><div class="items"></div></article>
+    </div>
     <article id="project-usage"><div class="sectionhead"><h2>项目用量</h2><small>按 Tokens 排序</small></div><div class="items"></div></article>
     <article id="model-stats"><div class="sectionhead"><h2>模型数据</h2></div><div class="table-wrap"><table><thead><tr><th>模型</th><th class="numeric">请求次数</th><th class="numeric">输入</th><th class="numeric">缓存命中</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div></article>
+    </section>
   </section>
   <section id="requests" aria-label="请求记录" hidden>
     <div class="toolbar">

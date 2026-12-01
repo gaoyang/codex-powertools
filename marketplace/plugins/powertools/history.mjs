@@ -2,6 +2,8 @@ import { createReadStream } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
+import { pipeline } from 'node:stream/promises';
+import * as zlib from 'node:zlib';
 import path from 'node:path';
 
 export const defaultHome = () => process.env.CODEX_HOME || path.join(homedir(), '.codex');
@@ -33,11 +35,20 @@ async function* files(dir, issues) {
     if (entry.isDirectory()) yield* files(file, issues);
     if (entry.isFile() && entry.name.startsWith('rollout-') && entry.name.endsWith('.jsonl')) yield file;
   }
+  // Prefer the plain file when both versions of a rollout are present.
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith('rollout-') || !entry.name.endsWith('.jsonl.zst')) continue;
+    if (zlib.createZstdDecompress) yield path.join(dir, entry.name);
+    else issues.unsupported++;
+  }
 }
 
 async function lines(file, visit, issues, optional = false) {
-  const stream = createReadStream(file, { encoding: 'utf8' });
+  const source = createReadStream(file);
+  const decoder = file.endsWith('.jsonl.zst') ? zlib.createZstdDecompress() : null;
+  const stream = decoder ?? source;
   const reader = createInterface({ input: stream, crlfDelay: Infinity });
+  const decompression = decoder ? pipeline(source, decoder).catch(err => err) : null;
   try {
     for await (const line of reader) {
       if (!line.trim()) continue;
@@ -46,11 +57,14 @@ async function lines(file, visit, issues, optional = false) {
       catch { issues.invalidLines++; continue; }
       if (row && typeof row === 'object') visit(row);
     }
+    const error = await decompression;
+    if (error) throw error;
   } catch (err) {
     if (!optional || err.code !== 'ENOENT') issues.unreadable++;
   } finally {
     reader.close();
-    stream.destroy();
+    decoder?.destroy();
+    source.destroy();
   }
 }
 
@@ -121,12 +135,15 @@ async function readUsageFile(file, fileId, needle, now) {
   return { session:s, records, samples, meta, match, legacyForkSkipped, issues };
 }
 
-export async function scan({ home = defaultHome(), query = '', days = 0, now = new Date(), onUsage, onQuota, cache } = {}) {
+export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, cache } = {}) {
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
-  await lines(path.join(home, 'session_index.jsonl'), e => {
-    if (uuid.test(e.id) && typeof e.thread_name === 'string') titles.set(e.id, e.thread_name);
-  }, issues, true);
+  const sources = [...new Set(homes.map(dir => path.resolve(dir)))];
+  for (const source of sources.toReversed()) {
+    await lines(path.join(source, 'session_index.jsonl'), e => {
+      if (uuid.test(e.id) && typeof e.thread_name === 'string') titles.set(e.id, e.thread_name);
+    }, issues, true);
+  }
   const sessions = new Map();
   const daily = new Map();
   const totals = zero();
@@ -137,9 +154,10 @@ export async function scan({ home = defaultHome(), query = '', days = 0, now = n
   const seenResponses = new Set();
   const needle = query.toLocaleLowerCase();
   let quota = null;
-  for (const folder of ['sessions', 'archived_sessions']) {
-    for await (const file of files(path.join(home, folder), issues)) {
-      const fileId = path.basename(file, '.jsonl').slice(-36);
+  for (const { source, folder } of sources.flatMap(source =>
+    ['sessions', 'archived_sessions'].map(folder => ({ source, folder })))) {
+    for await (const file of files(path.join(source, folder), issues)) {
+      const fileId = path.basename(file).replace(/\.jsonl(?:\.zst)?$/, '').slice(-36);
       if (!uuid.test(fileId)) { issues.unsupported++; continue; }
       if (sessions.has(fileId)) continue;
       let parsed;

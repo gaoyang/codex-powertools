@@ -1,18 +1,18 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
     previous?.dispose();
     return { removed: Boolean(previous) };
   }
-  let { report } = payload;
+  let { report, currentReport } = payload;
   if (previous?.instance === payload.instance) {
-    previous.update(report);
+    previous.update(report, currentReport);
     return { mounted: true, visible: previous.visible() };
   }
   const reopen = previous?.isOpen();
-  previous?.dispose();
+  const state = previous?.state?.();
 
   const name = 'Codex Powertools';
   const host = document.createElement('div');
@@ -20,14 +20,67 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const view = host.attachShadow({ mode: 'open' });
   view.innerHTML = payload.template;
   const style = document.createElement('style');
-  style.textContent = '[data-app-shell-workspace]:has(> #codex-powertools-report) > [data-app-shell-active-page]{display:none!important}';
-  document.head.append(style);
+  style.textContent = `
+    [data-app-shell-workspace]:has(> #codex-powertools-report) > [data-app-shell-active-page]{display:none!important}
+    #codex-powertools-entry{-webkit-app-region:no-drag;display:flex;align-items:center;justify-content:center}
+    #codex-powertools-entry:not([data-variant]){
+      flex:none;width:36px;height:36px;
+      padding:0;color:var(--color-text-secondary,inherit);border:0;border-radius:8px;cursor:pointer
+    }
+    #codex-powertools-entry:not([data-variant],[aria-current="page"]):is(:hover,:focus-visible){
+      background:var(--color-token-list-hover-background,rgba(128,128,128,.1));color:var(--color-text-primary,inherit)
+    }
+    #codex-powertools-entry:not([data-variant]):focus-visible{
+      outline:2px solid var(--color-token-focus-border,#367ff5);outline-offset:2px
+    }
+    #codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
+    #codex-powertools-entry-tip{
+      position:fixed;z-index:60;pointer-events:none;white-space:nowrap;
+      background:var(--tooltip-background-color,light-dark(#1a1c1f,#fff));
+      color:var(--tooltip-text-color,light-dark(#fff,#1a1c1f));
+      border:1px solid var(--tooltip-border-color,transparent);
+      border-radius:var(--tooltip-border-radius,16px);corner-shape:var(--tooltip-corner-shape,round);
+      box-shadow:var(--tooltip-box-shadow,0 8px 18px #0f172a33);
+      padding:var(--tooltip-padding-block,5px) var(--tooltip-padding-inline,12px);
+      font-size:var(--tooltip-font-size,13px);font-weight:var(--tooltip-font-weight,430);
+      line-height:var(--tooltip-line-height,18px);letter-spacing:var(--tooltip-letter-spacing,-.15px)
+    }
+  `;
   const entry = document.createElement('button');
   entry.id = 'codex-powertools-entry';
   entry.type = 'button';
-  entry.title = name;
   entry.setAttribute('aria-label', name);
   entry.setAttribute('aria-controls', host.id);
+  const tip = document.createElement('div');
+  tip.id = entry.id + '-tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.textContent = name;
+  let tipTimer;
+  function showTip() {
+    clearTimeout(tipTimer);
+    if (!entry.isConnected) return;
+    document.body.append(tip);
+    const rect = entry.getBoundingClientRect();
+    const height = tip.offsetHeight;
+    const top = rect.top + (rect.height - height) / 2;
+    tip.style.left = rect.right + 2 + 'px';
+    tip.style.top = Math.max(0, Math.min(top, innerHeight - height)) + 'px';
+    entry.setAttribute('aria-describedby', tip.id);
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tip.remove();
+    entry.removeAttribute('aria-describedby');
+  }
+  function dismissTip(event) {
+    if (event.key === 'Escape') hideTip();
+  }
+  entry.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'touch') tipTimer = setTimeout(showTip, 250);
+  });
+  entry.addEventListener('pointerleave', hideTip);
+  entry.addEventListener('focus', () => { if (entry.matches(':focus-visible')) showTip(); });
+  entry.addEventListener('blur', hideTip);
   // Keep rail, header and metric glyphs on the same 24-unit stroke grid.
   function glyph(path) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -43,9 +96,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const gauge = 'M4.1 17.7a9 9 0 1 1 15.8 0 M6.5 17.7h11 M12 13l4-5 M5.5 12h1.3 M12 5.5v1.3';
   entry.append(glyph(gauge));
   view.querySelector('.brand-icon').append(glyph(gauge));
-  style.textContent += '#codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}';
-  entry.className = 'focus-visible:outline-2 hover:bg-token-list-hover';
-  entry.style.cssText = 'display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;padding:0;color:var(--color-text-secondary,inherit);border:0;border-radius:8px;cursor:pointer;-webkit-app-region:no-drag';
   const $ = selector => view.querySelector(selector);
   const formatTime = t => new Date(t).toLocaleString('zh-CN', { hour12: false });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
@@ -113,16 +163,23 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   add(scale, 'span', '多');
 
   let lastPeriod, selectedIndex;
-  function renderCalendar(id, cells, snapshot) {
+  function renderCalendar(id, cells, snapshot, stepDays) {
     const calendar = $('.calendar');
     const axis = $('.heat-axis');
     calendar.replaceChildren();
     axis.replaceChildren();
     const week = id === 'week' || id === 'quotaWeek';
     const month = id === 'month';
-    const columns = week ? 24 : Math.ceil(cells.length / 6);
-    const step = week ? '1 小时' : month ? '4 小时' : '10 分钟';
+    const custom = id === 'custom';
+    const weekdays = stepDays === 1;
+    const offset = weekdays ? (new Date(cells[0].start).getDay() + 6) % 7 : 0;
+    const rows = custom ? 7 : 6;
+    const columns = week ? 24 : Math.ceil((cells.length + offset) / rows);
+    const step = custom ? stepDays + ' 天' : week ? '1 小时' : month ? '4 小时' : '10 分钟';
+    const tickInterval = custom ? (columns > 8 ? 2 : 1) : month ? 5 : 4;
     $('#granularity').textContent = '每格 ' + step;
+    calendar.toggleAttribute('data-daily', custom);
+    calendar.setAttribute('aria-label', custom ? '按日期查看活动' : '分时活动');
     calendar.parentElement.style.setProperty('--columns', columns);
     const metric = $('#metric').value;
     const unit = $('#metric').selectedOptions[0].text;
@@ -142,14 +199,16 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }
     const clock = t => new Date(t).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', ...(id === 'rolling' ? { second: '2-digit' } : {}) });
     cells.forEach((c, i) => {
-      const column = week ? i % 24 : Math.floor(i / 6);
-      const row = week ? Math.floor(i / 24) : i % 6;
+      const position = i + offset;
+      const column = week ? i % 24 : Math.floor(position / rows);
+      const row = week ? Math.floor(i / 24) : position % rows;
       const button = add(calendar, 'button', '');
       button.type = 'button';
       button.style.gridArea = (row + 1) + ' / ' + (column + 1);
       const startDate = localDate(new Date(c.start));
-      const endDate = localDate(new Date(c.end));
-      button.dataset.interval = startDate + ' ' + clock(c.start) + ' – ' + (endDate === startDate ? '' : endDate + ' ') + clock(c.end);
+      const endDate = localDate(new Date(c.end - (custom ? 1 : 0)));
+      button.dataset.interval = custom ? (startDate === endDate ? startDate : startDate + ' – ' + endDate)
+        : startDate + ' ' + clock(c.start) + ' – ' + (endDate === startDate ? '' : endDate + ' ') + clock(c.end);
       const future = c.start > snapshot;
       button.dataset.future = String(future);
       const n = c[metric];
@@ -160,39 +219,55 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.setAttribute('aria-pressed', 'false');
       button.onclick = button.onfocus = button.onpointerenter = () => select(button, i);
       if (i === selectedIndex) select(button, i);
-      if (row === 0 && (column % (month ? 5 : 4) === 0 || column === columns - 1)) {
-        const tick = month ? (column + 1) + '日' : clock(c.start).slice(0, 5);
+      if ((row === 0 || i === 0) && (column % tickInterval === 0 || column === columns - 1)) {
+        const tick = custom ? new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
+          : month ? (column + 1) + '日' : clock(c.start).slice(0, 5);
         add(axis, 'small', tick).style.gridColumn = column + 1;
       }
     });
     const labels = $('.heat-rows');
     labels.replaceChildren();
     const rowLabels = id === 'quotaWeek' ? cells.filter((_,i) => i % 24 === 0).map(c => new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}))
-      : week ? [...'一二三四五六日'].map(d => '周' + d)
+      : week || weekdays ? [...'一二三四五六日'].map(d => '周' + d)
+      : custom ? []
       : month ? ['00时','04时','08时','12时','16时','20时'] : ['+00分','+10分','+20分','+30分','+40分','+50分'];
     for (const label of rowLabels) add(labels, 'small', label);
   }
   const quotaOption = $('#period option[value="quotaWeek"]');
-  function updatePeriods(initial = false) {
-    quotaOption.hidden = !report.periods.quotaWeek;
-    if (initial && !quotaOption.hidden) $('#period').value = 'quotaWeek';
-    if (quotaOption.hidden && $('#period').value === 'quotaWeek') $('#period').value = 'week';
+  const dateForm = $('.custom-dates');
+  const from = $('#date-from');
+  const to = $('#date-to');
+  const defaultEnd = new Date(report.generatedAt);
+  const defaultStart = new Date(defaultEnd);
+  defaultStart.setDate(defaultStart.getDate() - 6);
+  let customRange = state?.customRange ?? [localDate(defaultStart), localDate(defaultEnd)];
+  [from.value, to.value] = customRange;
+  to.min = from.value;
+  function syncDateLimits() {
+    from.max = to.max = localDate(new Date(report.generatedAt));
   }
-  updatePeriods(true);
+  syncDateLimits();
+  if (state?.period) $('#period').value = state.period;
+  if (state?.metric) $('#metric').value = state.metric;
   function render() {
+    const { periods, days, generatedAt, quota } = overviewReport();
+    quotaOption.hidden = !periods.quotaWeek;
+    if ($('#period').value !== 'custom' && !periods[$('#period').value]) $('#period').value = 'week';
     const period = $('#period').value;
-    const { cells, totals, models, projects, modelStats } = report.periods[period];
+    dateForm.hidden = period !== 'custom';
+    const { cells, totals, models, projects, modelStats, stepDays } = period === 'custom'
+      ? customPeriod(days, ...customRange) : periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
     $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
       : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
-    const snapshot = Date.parse(report.generatedAt);
+    const snapshot = Date.parse(generatedAt);
     const series = cells.filter(c => c.start <= snapshot);
     $('.grid').replaceChildren();
     tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses), 'M3 8h15m-4-4 4 4-4 4 M21 16H6m4 4-4-4 4-4', 'var(--blue)');
     tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens), 'm12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5', 'var(--violet)');
     const rate = s => s.input ? 100 * s.cached / s.input : null;
     tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
-    renderCalendar(period, cells, snapshot);
+    renderCalendar(period, cells, snapshot, stepDays);
     const list = $('#models .items');
     list.replaceChildren();
     const palette = ['#629aff', '#9d89ef', '#42bcab', '#f3b768', '#ce83ab'];
@@ -236,12 +311,16 @@ export function installSidebar(payload, installRecords, installAppearance, mount
         compact.format(stats.output), compact.format(stats.tokens)]) add(row,'td',n,'numeric');
     }
     $('#model-stats').hidden = !modelStats.length;
+    records.quotaSnapshot(quota);
   }
-  $('#back').append(glyph('m10 6-6 6 6 6 M4 12h15'));
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view,report);
-  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram);
-  let tab = 'overview';
+  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview);
+  let tab = state?.tab ?? 'overview';
+  let usage = state?.usage === 'total' ? 'total' : 'current';
+  const mode = payload.offline ? '离线' : '在线';
+  const overviewReport = () => usage === 'current' ? currentReport : report;
+  $('[data-usage="current"]').textContent = '当前' + mode + '用量';
   function selectTab(next) {
     if (tab !== next) host.scrollTop = 0;
     tab = next;
@@ -250,21 +329,43 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.setAttribute('aria-pressed',String(selected));
       $('#' + button.dataset.tab).hidden = !selected;
     }
+    for (const button of view.querySelectorAll('[data-usage]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.usage === usage));
+    }
     if (tab === 'overview') render();
     if (tab === 'requests') records.requests();
     if (tab === 'quota') records.quotas();
-    $('footer').textContent = tab === 'settings' ? '' : '本机日志快照 · ' + formatTime(report.generatedAt) + (report.partial ? ' · 部分记录已跳过' : '');
+    const snapshot = tab === 'overview' ? overviewReport() : report;
+    $('footer').hidden = tab === 'settings';
+    $('footer').textContent = (snapshot === currentReport ? '当前' + mode + '日志快照' : '本机日志快照（含预览记录）') +
+      ' · ' + formatTime(snapshot.generatedAt) + (snapshot.partial ? ' · 部分记录已跳过' : '');
     appearance.sync();
   }
   $('nav').onclick = event => {
     const tab = event.target.closest('[data-tab]')?.dataset.tab;
     if (tab) selectTab(tab);
   };
+  $('.usage-modes').onclick = event => {
+    const next = event.target.closest('[data-usage]')?.dataset.usage;
+    if (next && next !== usage) {
+      usage = next;
+      lastPeriod = undefined;
+      selectTab('overview');
+    }
+  };
   $('#period').onchange = render;
   $('#metric').onchange = render;
-  selectTab('overview');
+  from.oninput = () => { to.min = from.value; };
+  dateForm.onsubmit = event => {
+    event.preventDefault();
+    customRange = [from.value, to.value];
+    lastPeriod = undefined;
+    render();
+  };
+  selectTab(tab);
 
   function open() {
+    hideTip();
     const workspace = entry.closest('[data-app-shell-workspace]');
     if (!workspace?.querySelector(':scope > [data-app-shell-active-page]')) return;
     workspace.append(host);
@@ -281,10 +382,13 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (!host.isConnected || entry.contains(event.target)) return;
     if (event.target.closest?.('[data-app-shell-left-panel-appearance] button,[data-app-shell-left-panel-appearance] a')) close();
   }
-  entry.onclick = open;
-  $('#back').onclick = () => { close(); entry.focus(); };
+  entry.onclick = () => { if (host.isConnected) close(); else open(); };
   view.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && event.target.tagName !== 'SELECT') { close(); entry.focus(); event.stopPropagation(); }
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.stopPropagation();
+    if (view.querySelector('select:open') || event.target.closest?.('option')) return;
+    close();
+    entry.focus();
   });
   let frame = 0;
   function mount() {
@@ -294,12 +398,28 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const anchor = rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
       ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
       ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
-    if (!anchor) { entry.remove(); return; }
-    if (anchor.nextElementSibling !== entry) anchor.after(entry);
+    if (!anchor) { hideTip(); entry.remove(); return; }
+    const nativeButton = 'button[data-sidebar-destination][data-variant="ghost"][data-uniform]';
+    const native = anchor.matches(nativeButton) ? anchor : rail.querySelector(nativeButton);
+    const classes = native?.className || '';
+    if (entry.className !== classes) entry.className = classes;
+    // Copy the button's appearance inputs while keeping Powertools' own navigation and state.
+    for (const attr of ['data-color', 'data-variant', 'data-uniform', 'data-size', 'data-icon-size', 'data-suppress-active-style']) {
+      const value = native?.getAttribute(attr);
+      if (value == null) entry.removeAttribute(attr);
+      else if (entry.getAttribute(attr) !== value) entry.setAttribute(attr, value);
+    }
+    if (anchor.nextElementSibling !== entry) { hideTip(); anchor.after(entry); }
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(mount); }
+  appearance.attach();
+  previous?.dispose();
+  document.head.append(style);
   document.addEventListener('click', leaveForNavigation, true);
+  document.addEventListener('keydown', dismissTip);
+  document.addEventListener('scroll', hideTip, true);
   window.addEventListener('popstate', close);
+  window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','role','data-app-action-sidebar-thread-active','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme'] });
@@ -307,27 +427,37 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window[key] = {
     instance: payload.instance,
     visible: () => entry.getBoundingClientRect().width > 0,
-    update(next) {
+    update(next, nextCurrent) {
       report = next;
-      updatePeriods();
+      currentReport = nextCurrent;
+      syncDateLimits();
       records.update(next);
       appearance.setQuota(next.quota);
       selectTab(tab);
     },
     isOpen: () => host.isConnected,
+    state: () => ({ tab, usage, period:$('#period').value, metric:$('#metric').value, customRange,
+      scrollTop: host.scrollTop, preview: appearance.previewState() }),
     dispose() {
       observer.disconnect();
       appearance.dispose();
       cancelAnimationFrame(frame);
       document.removeEventListener('click', leaveForNavigation, true);
+      document.removeEventListener('keydown', dismissTip);
+      document.removeEventListener('scroll', hideTip, true);
       window.removeEventListener('popstate', close);
+      window.removeEventListener('resize', hideTip);
+      hideTip();
       style.remove();
       host.remove();
       entry.remove();
       delete window[key];
     }
   };
-  if (reopen && entry.isConnected) open();
+  if (reopen && entry.isConnected) {
+    open();
+    host.scrollTop = state?.scrollTop ?? 0;
+  }
   return { mounted: entry.isConnected, visible: entry.getBoundingClientRect().width > 0 };
 }
 

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as zlib from 'node:zlib';
 import { scan } from '../marketplace/plugins/powertools/history.mjs';
 import { render } from '../marketplace/plugins/powertools/dashboard.mjs';
 
@@ -51,6 +52,23 @@ test('legacy cumulative records use deltas across local midnight', async t => {
   const r = await scan({ home, days: 1, now: today });
   assert.equal(r.totals.total_tokens, 15);
   assert.deepEqual(r.daily, { '2026-12-01': 15 });
+});
+
+test('compressed rollouts count once and corrupt archives do not stop the scan', {
+  skip: !zlib.zstdCompressSync
+}, async t => {
+  const home = await fixture(t);
+  const plain = await session(home, id, [meta(id), record(id, 'plain', 12)]);
+  const archived = path.join(home, 'archived_sessions', 'rollout-' + child + '.jsonl.zst');
+  await Promise.all([
+    writeFile(plain + '.zst', zlib.zstdCompressSync([meta(id), record(id, 'plain', 99)].join('\n'))),
+    writeFile(archived, zlib.zstdCompressSync([meta(child), snapshot(8)].join('\n'))),
+    writeFile(path.join(home, 'archived_sessions', 'rollout-00000000-0000-4000-8000-000000000003.jsonl.zst'), 'corrupt')
+  ]);
+  const report = await scan({ home, now:new Date('2026-12-01T00:00Z') });
+  assert.equal(report.totals.total_tokens, 20);
+  assert.equal(report.sessions.find(s => s.id === child).archive, true);
+  assert.equal(report.issues.unreadable, 1);
 });
 
 test('visible message search, escaped titles and MCP handshake and tools', async t => {
