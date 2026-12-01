@@ -148,7 +148,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       [...editor.querySelectorAll('input')].forEach((input,i) => { input.value = settings.custom[i]; });
       const speed = settings[kind+'Speed'];
       group.querySelector('input[type=range]').value = speed;
-      group.querySelector('output').textContent = Number((speed/100).toFixed(2)) + '×';
+      group.querySelector('output').textContent = (Math.round(speed / 10) / 10).toFixed(1) + '×';
       const preview = group.querySelector('.try');
       preview.textContent = force[kind] ? '停止预览' : '在工作区预览';
       preview.setAttribute('aria-pressed', force[kind]);
