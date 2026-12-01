@@ -18,7 +18,7 @@
 * { box-sizing:border-box }
 main { --header-top-gap:34px; max-width:1180px; margin:auto; padding:var(--header-top-gap) clamp(18px,3.2vw,52px) 32px }
 main::before { content:""; position:absolute; inset:0 0 auto; height:var(--header-top-gap); -webkit-app-region:drag }
-header,.brand,nav,.usage-modes,.filters,.sectionhead,.row,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
+header,.brand,.segmented,.filters,.sectionhead,.row,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
 header,.sectionhead,.row { justify-content:space-between }
 header,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
 h1,h2,h3,p { margin:0 }
@@ -30,10 +30,10 @@ h3 { font-size:14px; font-weight:510 }
 .brand-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:10px; color:var(--text); background:var(--raised) }
 .brand-icon svg { width:24px; height:24px }
 button,select { font:inherit; color:inherit; cursor:pointer }
-nav,.usage-modes { gap:2px; border:1px solid var(--line); padding:3px; border-radius:10px; background:var(--raised) }
-nav button,.usage-modes button { border:0; border-radius:7px; font-size:13px; padding:5px 11px; background:transparent; color:var(--muted) }
-nav button[aria-pressed=true],.usage-modes button[aria-pressed=true] { background:var(--base); color:var(--text); box-shadow:0 1px 3px #0002 }
-nav button:hover,.usage-modes button:hover { color:var(--text) }
+.segmented { isolation:isolate; gap:2px; border:1px solid var(--line); padding:3px; border-radius:10px; background:var(--raised) }
+.segmented button { position:relative; border:0; border-radius:7px; font-size:13px; padding:5px 11px; background:transparent; color:var(--muted) }
+.segmented .indicator { position:absolute; inset:0; z-index:-1; pointer-events:none; border-radius:inherit; background:var(--base); box-shadow:0 1px 3px #0002; transform-origin:top left }
+.segmented button:is(:hover,[aria-pressed=true]) { color:var(--text) }
 button:focus-visible,select:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
 .filters { margin:24px 0 19px }
 .date-trigger {
@@ -255,11 +255,11 @@ input[type=search]:focus-visible {outline:0}
 </style>
 <main aria-label="Codex Powertools">
   <header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div>
-    <nav aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav>
+    <nav class="segmented" aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav>
   </header>
   <section id="overview">
     <div class="filters">
-      <div class="usage-modes" role="group" aria-label="用量统计范围">
+      <div class="usage-modes segmented" role="group" aria-label="用量统计范围">
         <button type="button" data-usage="current" aria-controls="usage-report">当前在线用量</button>
         <button type="button" data-usage="total" aria-controls="usage-report">本机总用量</button>
       </div>

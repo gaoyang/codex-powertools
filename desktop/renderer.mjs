@@ -518,19 +518,46 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const mode = payload.offline ? '离线' : '在线';
   const overviewReport = () => usage === 'current' ? currentReport : report;
   $('[data-usage="current"]').textContent = '当前' + mode + '用量';
+  function segmentedControl(group, key, onSelect) {
+    const buttons = [...group.querySelectorAll('button')];
+    const indicator = document.createElement('span');
+    indicator.className = 'indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    group.onclick = event => {
+      const button = event.target.closest('button');
+      if (button && button !== indicator.parentElement) onSelect(button.dataset[key]);
+    };
+    return value => {
+      const selected = buttons.find(button => button.dataset[key] === value);
+      if (!selected || indicator.parentElement === selected) return;
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button === selected));
+      const from = indicator.getBoundingClientRect();
+      for (const animation of indicator.getAnimations()) animation.cancel();
+      selected.append(indicator);
+      if (!from.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const to = indicator.getBoundingClientRect();
+      if (!to.width) return;
+      indicator.animate([
+        { transform:`translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+        { transform:'none' }
+      ], { duration:200, easing:'cubic-bezier(.2,.8,.2,1)' });
+    };
+  }
+  const selectViewButton = segmentedControl($('nav'), 'tab', selectTab);
+  const selectUsageButton = segmentedControl($('.usage-modes'), 'usage', next => {
+    usage = next;
+    selectTab('overview');
+  });
   function selectTab(next) {
     if (tab !== next) host.scrollTop = 0;
     hideHeatTip();
     if (next !== 'overview') datePicker.hidePopover();
     tab = next;
+    selectViewButton(tab);
     for (const button of view.querySelectorAll('[data-tab]')) {
-      const selected = button.dataset.tab === tab;
-      button.setAttribute('aria-pressed',String(selected));
-      $('#' + button.dataset.tab).hidden = !selected;
+      $('#' + button.dataset.tab).hidden = button.dataset.tab !== tab;
     }
-    for (const button of view.querySelectorAll('[data-usage]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.usage === usage));
-    }
+    selectUsageButton(usage);
     if (tab === 'overview') render();
     if (tab === 'requests') records.requests();
     if (tab === 'quota') records.quotas();
@@ -540,17 +567,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       ' · ' + formatTime(snapshot.generatedAt) + (snapshot.partial ? ' · 部分记录已跳过' : '');
     appearance.sync();
   }
-  $('nav').onclick = event => {
-    const tab = event.target.closest('[data-tab]')?.dataset.tab;
-    if (tab) selectTab(tab);
-  };
-  $('.usage-modes').onclick = event => {
-    const next = event.target.closest('[data-usage]')?.dataset.usage;
-    if (next && next !== usage) {
-      usage = next;
-      selectTab('overview');
-    }
-  };
   $('#period').onchange = render;
   selectTab(tab);
 
