@@ -1,8 +1,0 @@
-{
-  "name": "powertools",
-  "version": "0.1.0",
-  "description": "查询本地 Codex 会话的 Token、缓存与额度快照。",
-  "author": { "name": "gaoyang" },
-  "mcpServers": "./.mcp.json",
-  "interface": { "displayName": "Codex Powertools", "shortDescription": "本机 Codex 用量与会话统计" }
-}

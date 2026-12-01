@@ -27,9 +27,6 @@ function watchSidebar(values) {
     watch(new URL('./', import.meta.url), { ...options, recursive: true }, (event, file) => {
       if (!file || (/\.(mjs|html|css)$/.test(file) && !/^(preview(?:-responses)?|composer-border)\.mjs$/.test(file))) scheduleReload();
     }).on('error', reportWatchError);
-    watch(new URL('../marketplace/plugins/powertools/', import.meta.url), options, (event, file) => {
-      if (!file || file === 'history.mjs') scheduleReload();
-    }).on('error', reportWatchError);
     worker = start();
   } catch (err) {
     controller.abort();

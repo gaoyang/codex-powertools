@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultHome } from '../marketplace/plugins/powertools/history.mjs';
+import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
 import { runOnCodexPages } from './cdp.mjs';
 import { installSidebar } from './renderer.mjs';

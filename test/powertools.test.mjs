@@ -3,11 +3,8 @@ import test from 'node:test';
 import { mkdtemp, mkdir, writeFile, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import * as zlib from 'node:zlib';
-import { scan } from '../marketplace/plugins/powertools/history.mjs';
-import { render } from '../marketplace/plugins/powertools/dashboard.mjs';
+import { scan } from '../desktop/history.mjs';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const child = '00000000-0000-4000-8000-000000000002';
@@ -71,30 +68,16 @@ test('compressed rollouts count once and corrupt archives do not stop the scan',
   assert.equal(report.issues.unreadable, 1);
 });
 
-test('visible message search, escaped titles and MCP handshake and tools', async t => {
+test('visible message search ignores internal tool outputs', async t => {
   const home = await fixture(t);
-  await writeFile(path.join(home, 'session_index.jsonl'), JSON.stringify({ id, thread_name: '<img onerror=bad>' }));
+  await writeFile(path.join(home, 'session_index.jsonl'), JSON.stringify({ id, thread_name: 'Needle Thread' }));
   await session(home, id, [meta(id), row('event_msg', { type: 'user_message', message: 'Lost Needle' }),
     row('response_item', { type: 'function_call_output', output: 'internal-only' }), record(id, 'a', 9)]);
   assert.equal((await scan({ home, query: 'internal-only' })).sessions.length, 0);
-  const html = render(await scan({ home }));
-  assert.ok(html.includes('&lt;img onerror=bad&gt;'));
-  assert.ok(!html.includes('<img onerror=bad>'));
-  const requests = [['initialize', { protocolVersion: '2025-03-26' }], ['tools/list', {}],
-    ['tools/call', { name: 'codex_usage' }], ['tools/call', { name: 'codex_search_sessions', arguments: { query: 'needle' } }],
-    ['resources/read', { uri: 'ui://powertools/usage.html' }], ['tools/call', { name: 'codex_usage', arguments: { days: -1 } }]];
-  const script = fileURLToPath(new URL('../marketplace/plugins/powertools/mcp.mjs', import.meta.url));
-  const run = spawnSync(process.execPath, [script], { env: { ...process.env, CODEX_HOME: home }, encoding: 'utf8',
-    input: requests.map(([method, params], id) => JSON.stringify({ id, jsonrpc: '2.0', method, params })).join('\n') });
-  assert.equal(run.status, 0, run.stderr);
-  const replies = run.stdout.trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(replies[0].result.protocolVersion, '2025-03-26');
-  assert.equal(replies[1].result.tools.length, 2);
-  assert.equal(replies[2].result.structuredContent.totals.total_tokens, 9);
-  assert.ok(!JSON.stringify(replies[2]).includes('onerror'));
-  assert.equal(JSON.parse(replies[3].result.content[0].text).sessions[0].id, id);
-  assert.match(replies[4].result.contents[0].text, /ui\/initialize/);
-  assert.equal(replies[5].error.code, -32602);
+  const matched = await scan({ home, query: 'needle' });
+  assert.equal(matched.sessions.length, 1);
+  assert.equal(matched.sessions[0].id, id);
+  assert.equal(matched.totals.total_tokens, 9);
 });
 
 test('watch cache follows edits, index renames and file removal between snapshots', async t => {

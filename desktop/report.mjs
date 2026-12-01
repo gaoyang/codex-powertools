@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { scan } from '../marketplace/plugins/powertools/history.mjs';
+import { scan } from './history.mjs';
 import { activityReport, dailyActivity } from './periods.mjs';
 
 export async function buildReport({ home, homes, now = new Date(), cache } = {}) {
