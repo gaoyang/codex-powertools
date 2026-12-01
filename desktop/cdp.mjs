@@ -25,11 +25,24 @@ async function updatePage(url, expression) {
   }
 }
 
+export async function readActivePort(homeDir = homedir()) {
+  const candidates = [
+    path.join(homeDir, 'Library/Application Support/Codex/DevToolsActivePort'),
+    path.join(homeDir, 'Library/Application Support/ChatGPT/DevToolsActivePort')
+  ];
+  for (const file of candidates) {
+    try {
+      const port = (await readFile(file, 'utf8')).split(/\r?\n/)[0]?.trim();
+      if (port && /^\d+$/.test(port)) return port;
+    } catch {}
+  }
+  return undefined;
+}
+
 export async function runOnCodexPages(port, pageFunction, argument, rendererHelpers = []) {
   if (port === undefined) {
-    const file = path.join(homedir(), 'Library/Application Support/Codex/DevToolsActivePort');
-    try { port = (await readFile(file, 'utf8')).split(/\r?\n/)[0]; }
-    catch { throw Error('没有找到默认配置的 CDP 端口。启动调试实例或用 --port 指定其端口。'); }
+    port = await readActivePort();
+    if (!port) throw Error('没有找到默认配置的 CDP 端口。启动调试实例或用 --port 指定其端口。');
   }
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw Error('无效的端口');
   const host = '127.0.0.1:' + Number(port);

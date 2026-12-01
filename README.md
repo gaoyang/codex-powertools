@@ -4,7 +4,28 @@
 
 ## 快速开始
 
-需要 Node.js 22 或更高版本。在 macOS 的仓库目录运行以下命令可打开独立桌面窗口。
+需要 Node.js 22 或更高版本。
+
+### 日常无感使用（macOS 推荐）
+
+在仓库目录运行一次安装命令，即可注册后台 `LaunchAgent` 守护进程：
+
+```sh
+npm run setup
+```
+
+安装完成后**无需手动启动第二个应用或终端，也无需手动加调试端口**：以后直接像平时一样从 Spotlight / Dock 打开 Codex，后台守护会在启动瞬间自动为其开启本机回环随机 CDP 端口并挂载 Powertools。如果安装时 Codex 已经打开，可以退出重开一次，或运行 `npm run setup -- --relaunch` 立即重启生效。
+
+查看状态或卸载：
+
+```sh
+npm run status
+npm run uninstall
+```
+
+### 离线预览窗口
+
+在 macOS 的仓库目录运行以下命令可打开独立测试窗口。
 
 ```sh
 npm run desktop:preview -- --offline

@@ -5,6 +5,10 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "setup": "node desktop/agent.mjs install",
+    "uninstall": "node desktop/agent.mjs uninstall",
+    "status": "node desktop/agent.mjs status",
+    "desktop:daemon": "node desktop/daemon.mjs",
     "desktop:preview": "node desktop/preview.mjs",
     "desktop": "node desktop/sidebar.mjs --watch",
     "sidebar": "node desktop/sidebar.mjs",
