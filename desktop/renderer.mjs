@@ -240,7 +240,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       ...(showDate && { month:'numeric', day:'numeric' }),
       ...(showTime && { hour:'2-digit', minute:'2-digit', hour12:false })
     });
-    const tickColumns = showDate && showTime ? 4 : 2;
+    const tickColumns = showDate && showTime ? 6 : 3;
     let lastTick;
     cells.forEach((c, i) => {
       const button = add(calendar, 'button', '');
