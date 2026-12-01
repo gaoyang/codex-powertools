@@ -16,7 +16,8 @@
   font-variant-numeric:tabular-nums; isolation:isolate;
 }
 * { box-sizing:border-box }
-main { max-width:1180px; margin:auto; padding:44px clamp(18px,3.2vw,52px) 32px }
+main { --header-top-gap:34px; max-width:1180px; margin:auto; padding:var(--header-top-gap) clamp(18px,3.2vw,52px) 32px }
+main::before { content:""; position:absolute; inset:0 0 auto; height:var(--header-top-gap); -webkit-app-region:drag }
 header,.brand,nav,.usage-modes,.filters,.sectionhead,.row,.tile-head,.activity-detail,.scale { display:flex; align-items:center; gap:12px }
 header,.sectionhead,.row,.tile-head { justify-content:space-between }
 header,.filters,.sectionhead,.activity-detail { flex-wrap:wrap }
@@ -95,18 +96,39 @@ article { margin-top:14px }
 .breakdown .sectionhead { min-height:23px }
 .model-content { display:flex; align-items:center; gap:clamp(12px,2vw,32px) }
 .model-content .items { flex:1; min-width:0 }
-#model-ring { width:88px; aspect-ratio:1; flex:none; border-radius:50%; padding:7px }
-#model-ring div { height:100%; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface) }
-#model-ring strong { font-size:16px; letter-spacing:-.04em }
-.model { padding:5px 0 }
+#model-ring { width:92px; aspect-ratio:1; flex:none; border-radius:50%; padding:6px }
+#model-ring div { height:100%; border-radius:50%; display:grid; place-content:center; gap:3px; text-align:center; background:var(--surface) }
+#model-ring strong { font-size:15px; font-weight:620; line-height:1.15 }
+#model-ring small { font-size:10px; line-height:1.2 }
+.model { padding:3px 0 }
 .model b { min-width:0; overflow-wrap:anywhere; font-weight:510 }
 .model b::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--dot) }
 .model .row { gap:6px; font-size:12px }
 .model .row span { white-space:nowrap }
+#models:has(.model-more) { display:flex; flex-direction:column; padding-block-end:5px }
+#models:has(.model-more) .model-content { flex:1 }
+.model-content .items:has(.model-more) { display:flex; flex-direction:column; align-self:stretch }
+.model-overflow { position:relative; margin-block-start:auto }
+.model-more {
+  display:grid; place-items:center; padding:13px 16px; border:0; border-radius:8px;
+  color:var(--muted); background:transparent
+}
+.model-more::before {
+  content:""; width:21px; height:5px;
+  background:radial-gradient(circle,currentColor 1.5px,transparent 1.75px) 0 0 / 7px 5px repeat-x
+}
+.model-more:is(:hover,:focus-visible) { background:var(--raised) }
+.model-more-list {
+  display:none; position:absolute; inset:auto 0 100%; z-index:3;
+  max-height:min(240px,40vh); overflow:auto; overscroll-behavior:contain;
+  padding:6px 10px; border:1px solid var(--line); border-radius:10px; background:var(--base);
+  box-shadow:0 8px 18px #0002
+}
+.model-overflow:is(:focus-within,:has(.model-more:hover,.model-more-list:hover)) .model-more-list { display:block }
 .project + .project {margin-top:12px}
 .project .row {font-size:12px}
 .project progress {height:4px}
-.model small { display:block; margin-left:13px; font-size:10px }
+.model small { display:block; margin-left:13px; font-size:10px; line-height:1.25 }
 .quota + .quota { margin-top:13px }
 .quota b { font-size:13px; font-weight:510 }
 .quota strong { color:var(--blue); font-size:15px }
@@ -123,7 +145,8 @@ footer { font-size:11px; margin-top:16px }
   .filters { margin:14px 0 }
 }
 
-main > header {position:sticky;top:0;z-index:4;background:var(--base);padding-block:10px;margin-block:-10px 0}
+main > header {position:sticky;top:0;z-index:4;background:var(--base);padding-block:10px;-webkit-app-region:drag}
+main > header button {-webkit-app-region:no-drag}
 .custom-colors {justify-content:flex-start}
 .custom-colors span {margin-right:auto}
 .custom-colors input {width:28px;height:24px;border:1px solid var(--line);background:none;border-radius:6px;cursor:pointer;padding:0}
@@ -186,7 +209,7 @@ fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
 .sample svg {width:15px;height:15px}
 input:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
 input[type=search]:focus-visible {outline:0}
-@container(max-width:700px){main{padding:24px 16px}.option{align-items:flex-start}.palettes{max-width:100%}.sectionhead{gap:6px}}
+@container(max-width:700px){main{--header-top-gap:14px;padding:var(--header-top-gap) 16px 24px}.option{align-items:flex-start}.palettes{max-width:100%}.sectionhead{gap:6px}}
 @container(max-width:780px){.breakdown{grid-template-columns:minmax(0,1fr);row-gap:0}}
 @container(max-width:380px){.model-content{flex-wrap:wrap}.model-content .items{flex-basis:100%}}
 </style>

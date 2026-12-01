@@ -276,16 +276,36 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     ring.querySelector('strong').textContent = compact.format(totals.tokens);
     let percent = 0;
     const stops = [];
-    for (const [index, [model, tokens]] of models.entries()) {
-      const color = palette[index % palette.length];
+    const share = tokens => totals.tokens ? tokens / totals.tokens * 100 : 0;
+    function addSlice(tokens, color) {
       const start = percent;
-      percent += totals.tokens ? tokens / totals.tokens * 100 : 0;
+      percent += share(tokens);
       stops.push(color + ' ' + start + '% ' + percent + '%');
-      const item = add(list, 'div', '', 'model');
+    }
+    function addModel(parent, model, tokens, color) {
+      const item = add(parent, 'div', '', 'model');
       const row = add(item, 'div', '', 'row');
       add(row, 'b', model).style.setProperty('--dot', color);
-      add(row, 'span', compact.format(tokens) + ' Tokens');
-      add(item, 'small', ((percent - start).toFixed(1)) + '%');
+      add(row, 'span', compact.format(tokens));
+      add(item, 'small', share(tokens).toFixed(1) + '%');
+    }
+    for (const [index, [model, tokens]] of models.slice(0, palette.length).entries()) {
+      addSlice(tokens, palette[index]);
+      addModel(list, model, tokens, palette[index]);
+    }
+    const remaining = models.slice(palette.length);
+    if (remaining.length) {
+      const color = 'var(--muted)';
+      addSlice(remaining.reduce((sum, [, tokens]) => sum + tokens, 0), color);
+      const overflow = add(list, 'div', '', 'model-overflow');
+      const trigger = add(overflow, 'button', '', 'model-more');
+      trigger.type = 'button';
+      trigger.setAttribute('aria-label', '查看其余模型');
+      trigger.setAttribute('aria-describedby', 'remaining-models');
+      const details = add(overflow, 'div', '', 'model-more-list');
+      details.id = 'remaining-models';
+      details.setAttribute('role', 'tooltip');
+      for (const [model, tokens] of remaining) addModel(details, model, tokens, color);
     }
     ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
     if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
