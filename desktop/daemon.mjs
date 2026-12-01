@@ -125,6 +125,7 @@ export async function runDaemon(options = {}) {
   }
 
   const mountOnce = await createSidebarMounter({ home: options.home, cache: true });
+  mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),
     handledPids: new Set(),

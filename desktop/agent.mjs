@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { readActivePort, runOnCodexPages } from './cdp.mjs';
@@ -89,6 +90,34 @@ async function fileExists(filePath) {
   }
 }
 
+async function resolveStableNodePath(execPath = process.execPath) {
+  const realExec = await realpath(execPath).catch(() => execPath);
+  for (const candidate of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
+    const realCandidate = await realpath(candidate).catch(() => null);
+    if (realCandidate && realCandidate === realExec) return candidate;
+  }
+  return execPath;
+}
+
+async function isAgentLoaded(serviceTarget) {
+  try {
+    await launchctl('print', serviceTarget);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function bootoutAndWait(serviceTarget, timeoutMs = 5000) {
+  await launchctl('bootout', serviceTarget).catch(() => {});
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!(await isAgentLoaded(serviceTarget))) return true;
+    await delay(150);
+  }
+  return !(await isAgentLoaded(serviceTarget));
+}
+
 async function installAgent(values) {
   if (process.platform !== 'darwin') {
     throw Error('一键无感安装目前仅支持 macOS。');
@@ -105,6 +134,7 @@ async function installAgent(values) {
   const daemonPath = fileURLToPath(new URL('./daemon.mjs', import.meta.url));
   const plistPath = defaultPlistPath();
   const logPath = defaultLogPath();
+  const nodePath = await resolveStableNodePath();
   const daemonArgs = [];
   if (values.app) daemonArgs.push('--app', values.app);
   if (values.port !== undefined) daemonArgs.push('--port', String(values.port));
@@ -116,7 +146,7 @@ async function installAgent(values) {
   ]);
   const plist = buildLaunchAgentPlist({
     label: AGENT_LABEL,
-    nodePath: process.execPath,
+    nodePath,
     daemonPath,
     daemonArgs,
     logPath
@@ -124,9 +154,21 @@ async function installAgent(values) {
   await writeFile(plistPath, plist, 'utf8');
 
   const domain = guiDomain();
-  await launchctl('bootout', `${domain}/${AGENT_LABEL}`).catch(() => {});
+  const serviceTarget = `${domain}/${AGENT_LABEL}`;
+  await launchctl('enable', serviceTarget).catch(() => {});
+  if (await isAgentLoaded(serviceTarget)) {
+    await bootoutAndWait(serviceTarget);
+  }
   await launchctl('bootstrap', domain, plistPath);
-  await launchctl('kickstart', '-k', `${domain}/${AGENT_LABEL}`).catch(() => {});
+
+  let loaded = false;
+  for (let i = 0; i < 15; i++) {
+    if (await isAgentLoaded(serviceTarget)) { loaded = true; break; }
+    await delay(150);
+  }
+  if (!loaded) {
+    throw Error(`LaunchAgent 加载未生效，请检查日志：${logPath}`);
+  }
 
   console.log('已安装并启动 Codex Powertools 后台守护');
   console.log('配置文件：' + plistPath);

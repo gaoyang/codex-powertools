@@ -38,18 +38,28 @@ export async function createSidebarMounter(values = {}) {
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
   let report, currentReport;
-  return async function mountOnce(port = values.port) {
-    if (!report || Date.now() - Date.parse(report.generatedAt) >= 30000) {
-      const homes = await localHomes(currentHome, home);
-      const now = new Date();
-      [report, currentReport] = await Promise.all([
-        buildReport({ homes, cache, now }),
-        buildReport({ home:currentHome, cache:currentCache, now })
-      ]);
+  let refreshPromise;
+  async function ensureReports() {
+    if (report && Date.now() - Date.parse(report.generatedAt) < 30000) return;
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        const homes = await localHomes(currentHome, home);
+        const now = new Date();
+        [report, currentReport] = await Promise.all([
+          buildReport({ homes, cache, now }),
+          buildReport({ home:currentHome, cache:currentCache, now })
+        ]);
+      })().finally(() => { refreshPromise = undefined; });
     }
+    await refreshPromise;
+  }
+  async function mountOnce(port = values.port) {
+    await ensureReports();
     return runOnCodexPages(port, installSidebar,
       { instance, template, beamCss, report, currentReport, offline:values.offline }, helpers);
-  };
+  }
+  mountOnce.warmup = () => ensureReports().catch(() => {});
+  return mountOnce;
 }
 
 export async function mountSidebar(values) {
