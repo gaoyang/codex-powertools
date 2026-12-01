@@ -103,17 +103,15 @@ select:hover:not(:disabled),select:open { background:var(--raised) }
 article { margin-top:14px }
 .sectionhead { margin-bottom:16px }
 .heat-scroll { overflow-x:auto; padding:3px }
-.heat-layout { display:grid; grid-template-columns:34px 1fr; gap:6px 8px; min-width:570px }
-.calendar,.heat-axis { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:4px }
-.calendar[data-daily] { grid-template-rows:repeat(7,18px) }
-.calendar button { width:100%; height:18px; border:0; border-radius:4px; background:var(--cell); padding:0 }
-.calendar button[data-future=true] { background:color-mix(in srgb,var(--idle) 28%,var(--surface)); box-shadow:inset 0 0 0 1px var(--line) }
-.calendar button[aria-pressed=true] { outline:1.5px solid var(--text); outline-offset:0 }
-.heat-rows { display:grid; grid-auto-rows:18px; gap:4px; text-align:right; align-items:center }
-.heat-axis { grid-column:2 }
-.heat-axis small,.heat-rows small { font-size:10px; white-space:nowrap }
+.heat-layout { --cell-size:18px; display:grid; --cell-gap:4px; min-width:0; row-gap:6px }
+.calendar,.heat-axis { display:grid; grid-template-columns:repeat(var(--columns),var(--cell-size)); gap:var(--cell-gap); justify-content:space-between }
+.calendar { grid-auto-flow:column; grid-template-rows:repeat(var(--rows),var(--cell-size)) }
+.calendar button { width:var(--cell-size); height:var(--cell-size); border:0; border-radius:4px; background:var(--cell); padding:0 }
+.heat-axis small { font-size:10px; white-space:nowrap }
 .activity-detail { border-top:1px solid var(--line); margin-top:15px; padding-top:12px; gap:10px }
-.activity-detail output { font-size:12px; font-weight:600 }
+.activity { position:relative }
+.heat-tip { position:absolute; z-index:2; pointer-events:none; width:max-content; max-width:100%; padding:7px 10px;
+  border:1px solid var(--line); border-radius:8px; background:var(--base); color:var(--text); box-shadow:0 3px 12px #0002; font-size:12px }
 .scale { gap:4px; color:var(--muted); font-size:11px; margin-left:auto }
 .scale i { width:10px; height:10px; border-radius:3px }
 .breakdown { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
@@ -273,7 +271,7 @@ input[type=search]:focus-visible {outline:0}
       </div>
     </div>
     <section id="usage-report" aria-label="用量统计">
-<div class="grid"></div><article><div class="sectionhead"><h2>用量热力图</h2><select id="metric" aria-label="热力图指标"><option value="tokens">Tokens</option><option value="responses">已记录响应</option></select></div><div class="activity"><div class="heat-scroll"><div class="heat-layout"><div class="heat-rows"></div><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><small id="activity-day"></small><output id="activity-value"></output><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
+<div class="grid"></div><article><div class="sectionhead"><h2>Token 用量热力图</h2></div><div class="activity"><div class="heat-tip" role="tooltip" hidden></div><div class="heat-scroll"><div class="heat-layout"><div class="calendar" role="group" aria-label="分时活动"></div><div class="heat-axis"></div></div></div><div class="activity-detail"><small id="granularity"></small><div class="scale" aria-label="活动强度色阶"></div></div></div></article>
     <div class="breakdown">
       <article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
       <article id="quota-snapshot"><div class="sectionhead"><h2>额度快照</h2><small class="sample-time"></small></div><div class="items"></div></article>

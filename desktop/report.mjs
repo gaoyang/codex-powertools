@@ -7,6 +7,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   const daily = dailyActivity();
   const pathsSeen = new Set();
   const requests = [];
+  const activityEvents = [];
   const threads = new Map();
   const limits = new Map();
   const recent = new Date(now);
@@ -17,6 +18,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     onUsage(record, session) {
       if (record.time > +now) return;
       daily.addRecord(record, session.project);
+      activityEvents.push([record.time, record.u.total_tokens]);
       if (session.project) pathsSeen.add(session.project);
       if (record.time < +recent) return;
       usage.push([record, session.project]);
@@ -61,6 +63,6 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     range.projects = range.projects.map(([path,stats]) => [names.get(path) || '未知项目',stats]);
   }
   return { quota, limits: [...limits.values()].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)),
-    generatedAt: result.generatedAt, periods, days, requests: requests.reverse(),
+    generatedAt: result.generatedAt, periods, days, activityEvents:activityEvents.sort((a,b) => a[0] - b[0]), requests: requests.reverse(),
     threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
 }

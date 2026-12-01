@@ -173,77 +173,98 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   for (const color of colors) add(scale, 'i', '').style.backgroundColor = color;
   add(scale, 'span', '多');
 
-  let lastPeriod, selectedIndex;
-  function renderCalendar(id, cells, snapshot, stepDays) {
+  const layout = $('.heat-layout');
+  const rows = 7;
+  let heatRange, renderedColumns;
+  const heatTip = $('.heat-tip');
+  function showHeatTip(button) {
+    heatTip.textContent = button.getAttribute('aria-label');
+    heatTip.hidden = false;
+    const area = heatTip.parentElement.getBoundingClientRect();
+    const cell = button.getBoundingClientRect();
+    const left = cell.left - area.left + (cell.width - heatTip.offsetWidth) / 2;
+    heatTip.style.left = Math.max(0, Math.min(left, area.width - heatTip.offsetWidth)) + 'px';
+    const above = cell.top - heatTip.offsetHeight - 6;
+    heatTip.style.top = (above >= Math.max(0, host.getBoundingClientRect().top) ? above - area.top : cell.bottom - area.top + 6) + 'px';
+  }
+  function hideHeatTip() {
+    heatTip.hidden = true;
+  }
+  function availableColumns() {
+    const width = layout.getBoundingClientRect().width;
+    if (!width) return 0;
+    const style = getComputedStyle(layout);
+    const size = parseFloat(style.getPropertyValue('--cell-size'));
+    const gap = parseFloat(style.getPropertyValue('--cell-gap'));
+    return Math.max(1, Math.floor((width + gap) / (size + gap)));
+  }
+  function renderCalendar(columns) {
+    if (!columns || !heatRange) return;
+    const { start, end, events } = heatRange;
+    const count = rows * columns;
+    const duration = (end - start) / count;
+    const edge = i => start + Math.floor((end - start) * i / count);
+    const cells = Array.from({ length:count }, (_, i) => ({
+      start:edge(i), end:edge(i + 1), tokens:0
+    }));
+    // Events are sorted by timestamp. Skip history preceding the selected range.
+    let lo = 0, hi = events.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (events[mid][0] < start) lo = mid + 1;
+      else hi = mid;
+    }
+    let bin = 0;
+    for (let i = lo; i < events.length && events[i][0] < end; i++) {
+      const [time, tokens] = events[i];
+      while (bin + 1 < count && time >= cells[bin].end) bin++;
+      cells[bin].tokens += tokens;
+    }
     const calendar = $('.calendar');
     const axis = $('.heat-axis');
+    hideHeatTip();
     calendar.replaceChildren();
     axis.replaceChildren();
-    const week = id === 'week' || id === 'quotaWeek';
-    const month = id === 'month';
-    const daily = stepDays !== undefined;
-    const weekdays = stepDays === 1;
-    const offset = weekdays ? (new Date(cells[0].start).getDay() + 6) % 7 : 0;
-    const rows = daily ? 7 : 6;
-    const columns = week ? 24 : Math.ceil((cells.length + offset) / rows);
-    const step = daily ? stepDays + ' 天' : week ? '1 小时' : month ? '4 小时' : '10 分钟';
-    const tickInterval = daily ? (columns > 8 ? 2 : 1) : month ? 5 : 4;
-    $('#granularity').textContent = '每格 ' + step;
-    calendar.toggleAttribute('data-daily', daily);
-    calendar.setAttribute('aria-label', daily ? '按日期查看活动' : '分时活动');
-    calendar.parentElement.style.setProperty('--columns', columns);
-    const metric = $('#metric').value;
-    const unit = $('#metric').selectedOptions[0].text;
-    const peak = Math.max(1, ...cells.map(c => c[metric]));
-    if (lastPeriod !== id) {
-      selectedIndex = cells.findLastIndex(c => c.start <= snapshot && c.end > c.start);
-      lastPeriod = id;
-    }
-    let active;
-    function select(button, i) {
-      active?.setAttribute('aria-pressed', 'false');
-      active = button;
-      selectedIndex = i;
-      button.setAttribute('aria-pressed', 'true');
-      $('#activity-day').textContent = button.dataset.interval;
-      $('#activity-value').textContent = button.dataset.future === 'true' ? '尚未到达' : cells[i][metric].toLocaleString('zh-CN') + ' ' + unit;
-    }
-    const clock = t => new Date(t).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', ...(id === 'rolling' ? { second: '2-digit' } : {}) });
+    const [unitMs, label] = duration >= 86400000 ? [86400000,'天'] : duration >= 3600000 ? [3600000,'小时']
+      : duration >= 60000 ? [60000,'分钟'] : duration >= 1000 ? [1000,'秒'] : [1,'毫秒'];
+    $('#granularity').textContent = '每格约 ' + (duration / unitMs).toLocaleString('zh-CN', { maximumFractionDigits:1 }) + ' ' + label;
+    calendar.style.setProperty('--rows', rows);
+    layout.style.setProperty('--columns', columns);
+    const peak = Math.max(1, ...cells.map(c => c.tokens));
+    renderedColumns = columns;
+    const tooltipTime = new Intl.DateTimeFormat('zh-CN', {
+      month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+    });
+    const { showDate, showTime } = heatRange;
+    const tickFormat = new Intl.DateTimeFormat('zh-CN', {
+      ...(showDate && { month:'numeric', day:'numeric' }),
+      ...(showTime && { hour:'2-digit', minute:'2-digit', hour12:false })
+    });
+    const tickColumns = showDate && showTime ? 4 : 2;
+    let lastTick;
     cells.forEach((c, i) => {
-      const position = i + offset;
-      const column = week ? i % 24 : Math.floor(position / rows);
-      const row = week ? Math.floor(i / 24) : position % rows;
       const button = add(calendar, 'button', '');
       button.type = 'button';
-      button.style.gridArea = (row + 1) + ' / ' + (column + 1);
-      const startDate = localDate(new Date(c.start));
-      const endDate = localDate(new Date(c.end - (daily ? 1 : 0)));
-      button.dataset.interval = daily ? (startDate === endDate ? startDate : startDate + ' – ' + endDate)
-        : startDate + ' ' + clock(c.start) + ' – ' + (endDate === startDate ? '' : endDate + ' ') + clock(c.end);
-      const future = c.start > snapshot;
-      button.dataset.future = String(future);
-      const n = c[metric];
+      const interval = tooltipTime.format(c.start) + ' – ' + tooltipTime.format(c.end);
+      const n = c.tokens;
       const level = n ? Math.ceil(Math.sqrt(n / peak) * (colors.length - 1)) : 0;
       button.style.setProperty('--cell', colors[level]);
-      button.title = button.dataset.interval + ' · ' + (future ? '尚未到达' : n.toLocaleString('zh-CN') + ' ' + unit);
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-pressed', 'false');
-      button.onclick = button.onfocus = button.onpointerenter = () => select(button, i);
-      if (i === selectedIndex) select(button, i);
-      if ((row === 0 || i === 0) && (column % tickInterval === 0 || column === columns - 1)) {
-        const tick = daily ? new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})
-          : month ? (column + 1) + '日' : clock(c.start).slice(0, 5);
-        add(axis, 'small', tick).style.gridColumn = column + 1;
+      button.setAttribute('aria-label', interval + ' · ' + n.toLocaleString('zh-CN') + ' Tokens');
+      button.onpointerenter = button.onfocus = button.onclick = () => showHeatTip(button);
+      button.onpointerleave = button.onblur = hideHeatTip;
+      const column = Math.floor(i / rows);
+      if (i % (rows * tickColumns) === 0 && (i === 0 || columns - column >= tickColumns)) {
+        const tick = tickFormat.format(c.start);
+        if (tick !== lastTick) add(axis, 'small', tick).style.gridColumn = column + 1;
+        lastTick = tick;
       }
     });
-    const labels = $('.heat-rows');
-    labels.replaceChildren();
-    const rowLabels = id === 'quotaWeek' ? cells.filter((_,i) => i % 24 === 0).map(c => new Date(c.start).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}))
-      : week || weekdays ? [...'一二三四五六日'].map(d => '周' + d)
-      : daily ? []
-      : month ? ['00时','04时','08时','12时','16时','20时'] : ['+00分','+10分','+20分','+30分','+40分','+50分'];
-    for (const label of rowLabels) add(labels, 'small', label);
   }
+  const heatObserver = new ResizeObserver(() => {
+    const columns = availableColumns();
+    if (columns !== renderedColumns) renderCalendar(columns);
+  });
+  heatObserver.observe(layout);
   const quotaOption = $('#period option[value="quotaWeek"]');
   const dateTrigger = $('.date-trigger');
   const datePicker = $('#date-picker');
@@ -340,7 +361,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }
     customRange = [rangeStart, day].sort();
     datePicker.hidePopover();
-    lastPeriod = undefined;
     render();
   };
   dateDays.onkeydown = event => {
@@ -354,9 +374,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (day >= firstDate && day <= latestDate()) showDateMonth(date.getFullYear(), date.getMonth(), day);
   };
   if (state?.period) $('#period').value = state.period;
-  if (state?.metric) $('#metric').value = state.metric;
   function render() {
-    const { periods, days, generatedAt, quota } = overviewReport();
+    const { periods, days, generatedAt, quota, activityEvents } = overviewReport();
     quotaOption.hidden = !periods.quotaWeek;
     const selectedPeriod = $('#period').value;
     if (!['custom', 'last30'].includes(selectedPeriod) && !periods[selectedPeriod]) $('#period').value = 'week';
@@ -372,7 +391,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       startDay.setDate(startDay.getDate() - 29);
       dateRange = [localDate(startDay), localDate(endDay)];
     }
-    const { cells, totals, models, projects, modelStats, stepDays } = dateRange
+    const { cells, totals, models, projects, modelStats } = dateRange
       ? customPeriod(days, ...dateRange) : periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
     if (custom) {
@@ -384,13 +403,20 @@ export function installSidebar(payload, installRecords, installAppearance, mount
         : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
     }
     const snapshot = Date.parse(generatedAt);
-    const series = cells.filter(c => c.start <= snapshot);
+    const series = cells.filter(c => c.start <= snapshot && c.end > c.start);
     $('.grid').replaceChildren();
     tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses), 'M3 8h15m-4-4 4 4-4 4 M21 16H6m4 4-4-4 4-4', 'var(--blue)');
     tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens), 'm12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5', 'var(--violet)');
     const rate = s => s.input ? 100 * s.cached / s.input : null;
     tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
-    renderCalendar(period, cells, snapshot, stepDays);
+    // Historical ranges end at midnight (exclusive); include records at the snapshot itself.
+    const heatEnd = period === 'rolling' ? snapshot + 1 : Math.min(end, snapshot + 1);
+    // Custom dates are inclusive calendar days, even across daylight-saving changes.
+    const customDays = custom ? (Date.parse(customRange[1]) - Date.parse(customRange[0])) / 86400000 + 1 : 0;
+    const showDate = custom ? customDays >= 2 : period !== 'today' && period !== 'rolling';
+    const showTime = custom ? customDays < 7 : !showDate;
+    heatRange = { start, end:heatEnd, events:activityEvents, showDate, showTime };
+    renderCalendar(availableColumns());
     const list = $('#models .items');
     list.replaceChildren();
     const palette = ['#629aff', '#9d89ef', '#42bcab', '#f3b768', '#ce83ab'];
@@ -494,6 +520,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   $('[data-usage="current"]').textContent = '当前' + mode + '用量';
   function selectTab(next) {
     if (tab !== next) host.scrollTop = 0;
+    hideHeatTip();
     if (next !== 'overview') datePicker.hidePopover();
     tab = next;
     for (const button of view.querySelectorAll('[data-tab]')) {
@@ -521,12 +548,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const next = event.target.closest('[data-usage]')?.dataset.usage;
     if (next && next !== usage) {
       usage = next;
-      lastPeriod = undefined;
       selectTab('overview');
     }
   };
   $('#period').onchange = render;
-  $('#metric').onchange = render;
   selectTab(tab);
 
   function open() {
@@ -539,6 +564,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     $('h1').focus({ preventScroll: true });
   }
   function close() {
+    hideHeatTip();
     datePicker.hidePopover();
     host.remove();
     appearance.sync();
@@ -552,6 +578,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   view.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.stopPropagation();
+    if (!heatTip.hidden) {
+      hideHeatTip();
+      event.preventDefault();
+      return;
+    }
     if (view.querySelector('select:open') || event.target.closest?.('option')) return;
     if (datePicker.matches(':popover-open')) {
       event.preventDefault();
@@ -611,10 +642,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       selectTab(tab);
     },
     isOpen: () => host.isConnected,
-    state: () => ({ tab, usage, period:$('#period').value, metric:$('#metric').value, customRange,
+    state: () => ({ tab, usage, period:$('#period').value, customRange,
       scrollTop: host.scrollTop, preview: appearance.previewState() }),
     dispose() {
       observer.disconnect();
+      heatObserver.disconnect();
       appearance.dispose();
       cancelAnimationFrame(frame);
       document.removeEventListener('click', leaveForNavigation, true);

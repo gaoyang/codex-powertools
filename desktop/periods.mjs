@@ -59,7 +59,7 @@ export function activityReport(now, weeklyResetMs) {
     today: tenMinutes(+midnight, boundary(date + 1)),
     rolling: tenMinutes(snapshot - 1440 * minute, snapshot),
     week: period(Array.from({ length: 169 }, (_, i) => boundary(monday + Math.floor(i / 24), i % 24))),
-    month: period(Array.from({ length: monthDays * 6 + 1 }, (_, i) => boundary(1 + Math.floor(i / 6), i % 6 * 4)))
+    month: period(Array.from({ length: monthDays + 1 }, (_, i) => boundary(1 + i)))
   };
   const weekMs = 7 * 1440 * minute;
   if (weeklyResetMs > snapshot && weeklyResetMs - weekMs <= snapshot) {
@@ -86,7 +86,7 @@ export function activityReport(now, weeklyResetMs) {
   function serialize() {
     return Object.fromEntries(Object.entries(periods).map(([id, range]) => {
       const modelStats = ranked(range.models);
-      return [id, { cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
+      return [id, { ...(id === 'month' ? { stepDays:1 } : {}), cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
         modelStats, projects:rankedProjects(range.projects) }];
     }));
   }

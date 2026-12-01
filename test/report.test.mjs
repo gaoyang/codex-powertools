@@ -79,6 +79,9 @@ test('custom dates include both local days and can reach beyond recent request h
   const report = await buildReport({ home, now:new Date(2026, 3, 1) });
   const selected = customPeriod(report.days, '2026-01-10', '2026-01-11');
   assert.equal(report.requests.length, 0);
+  assert.deepEqual(report.activityEvents, [
+    [+dates[0],10], [+dates[1],10], [+dates[2],10], [+dates[2],7], [+dates[3],10]
+  ]);
   assert.deepEqual(selected.cells.map(cell => cell.tokens), [10, 17]);
   assert.equal(selected.totals.responses, 3);
   assert.deepEqual(selected.models, [['sample', 20], ['other', 7]]);
