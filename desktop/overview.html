@@ -322,7 +322,7 @@ input[type=search]:focus-visible {outline:0}
     </article>
   </section>
   <section id="quota" aria-label="额度快照" hidden><div class="items"></div></section>
-  <section id="settings" aria-label="外观与动效" hidden>
+  <section id="settings" aria-label="设置" hidden>
     <article class="setting" id="composer-options">
       <div class="setting-head"><div><h2>输入框流光</h2><small>Codex 工作时，让一束光沿输入框边缘流动。</small></div><input class="switch" type="checkbox" role="switch" aria-label="输入框流光"></div>
       <fieldset aria-label="输入框流光选项">
@@ -341,6 +341,13 @@ input[type=search]:focus-visible {outline:0}
         <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度"><output></output></span></label>
         <div class="preview-row"><div id="sidebar-sample" class="sample">正在工作的会话</div><button class="try" type="button"></button></div>
       </fieldset>
+    </article>
+    <article class="setting" id="software-update" hidden>
+      <div class="setting-head"><div><h2>软件更新</h2><small id="update-version"></small></div><button data-update="check">检查更新</button></div>
+      <div class="option"><label for="update-auto">自动下载更新</label><input id="update-auto" class="switch" type="checkbox" role="switch"></div>
+      <div class="option"><div><span role="status" id="update-message"></span><small id="update-notes"></small></div>
+        <div><button data-update="download" hidden>下载更新</button><button data-update="apply" hidden>应用更新</button>
+        <button data-update="defer" hidden>下次启动时应用</button><button data-update="restart" hidden>现在重启 Codex</button></div></div>
     </article>
     <small id="settings-status" role="status"></small>
   </section>

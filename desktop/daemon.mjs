@@ -131,7 +131,7 @@ export async function runDaemon(options = {}) {
     throw Error('--port 必须是 0 到 65535 之间的整数（0 表示自动分配随机空闲端口）。');
   }
 
-  const mountOnce = await createSidebarMounter({ home: options.home, cache: true });
+  const mountOnce = await createSidebarMounter({ home: options.home, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),
@@ -167,6 +167,8 @@ export async function runDaemon(options = {}) {
         pruneTrackedPids(state, processes);
         const decision = decideDaemonAction(processes, state, { now: Date.now() });
 
+        options.updates?.tick(decision);
+        options.health?.(decision.action === 'attach' ? 'attaching' : 'waiting');
         if (decision.action === 'idle') {
           setStatus('等待 Codex 启动');
         } else if (decision.action === 'wait_restart') {
@@ -186,6 +188,7 @@ export async function runDaemon(options = {}) {
         } else if (decision.action === 'attach') {
           try {
             const results = await mountOnce(decision.port);
+            if (results.length && results.every(r => r.visible)) options.health?.('attached');
             if (results.some(r => r.visible)) {
               setStatus('Codex Powertools 入口已显示');
               interval = 5000;

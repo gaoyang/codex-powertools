@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "release:pack": "node scripts/release.mjs",
     "setup": "node desktop/agent.mjs install",
     "uninstall": "node desktop/agent.mjs uninstall",
     "status": "node desktop/agent.mjs status",

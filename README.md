@@ -17,12 +17,6 @@
 请帮我安装 Codex Powertools：https://github.com/gaoyang/codex-powertools 。先阅读 README.md 和 docs/INSTALL_AGENT.md，将仓库克隆到固定目录（默认 ~/.codex-powertools，不要放在临时目录），检查本机 Node.js 版本（需 >= 22），再运行项目自带的 npm run setup 完成安装。不要修改或清理我现有的 Codex 会话和配置，也不要强制关闭当前正在运行的 Codex / ChatGPT 桌面端。安装完成后运行 npm run status 核验结果并告诉我；如果当前客户端已在运行且需要重启才能生效，最后提醒我即可。
 ```
 
-**更新 / 升级提示词：**
-
-```text
-请帮我把 Codex Powertools 更新到最新版本：https://github.com/gaoyang/codex-powertools 。先阅读 README.md 和 docs/INSTALL_AGENT.md，在已有安装目录（默认 ~/.codex-powertools）拉取最新代码并重新运行 npm run setup 刷新后台守护，保留原有参数且不要强制关闭当前客户端，更新后运行 npm run status 核验结果并告诉我。
-```
-
 Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ### 方式二：手动在终端安装（macOS 无感守护）
@@ -35,8 +29,7 @@ cd ~/.codex-powertools
 npm run setup
 ```
 
-> [!IMPORTANT]
-> `LaunchAgent` 会直接运行安装目录中的 `desktop/daemon.mjs`，安装完成后请**保留 `~/.codex-powertools` 目录**，不要删除或移动它。
+运行文件安装在 `~/Library/Application Support/Codex Powertools/`。源码目录可用于查看状态、卸载和开发。
 
 安装完成后**无需手动启动第二个应用或终端，也无需手动加调试端口**：以后直接像平时一样从 Spotlight / Dock 打开 Codex，后台守护会在启动瞬间自动为其开启本机回环随机 CDP 端口并挂载 Powertools。如果安装时 Codex 已经打开，可以退出重开一次，或运行 `npm run setup -- --relaunch` 立即重启生效。
 
@@ -47,14 +40,25 @@ npm run setup
 - `--home <目录>`：指定 Codex 日志目录（默认读取 `CODEX_HOME` 或 `~/.codex`）
 - `--relaunch`：若检测到已运行的普通实例，立即优雅重启并接入 CDP
 
-查看状态、更新或卸载（注意卸载命令是 `npm run uninstall`，不是 `npm uninstall`）：
+查看状态或卸载（注意卸载命令是 `npm run uninstall`，不是 `npm uninstall`）：
 
 ```sh
 cd ~/.codex-powertools
 npm run status                 # 查看守护、进程与可用调试端口状态
-git pull && npm run setup      # 拉取最新代码并刷新后台守护
 npm run uninstall              # 停止并移除后台守护，并清理当前窗口挂载的入口
 ```
+
+### 软件更新
+
+在 Powertools 的「设置 → 软件更新」中查看当前版本、发布说明和下载大小。后台启动 30 秒后开始检查，此后每 24 小时检查一次，也可以点「检查更新」。首次公开发布前，这里会显示「暂无公开更新」。
+
+- 默认自动下载，校验完成后由你点「应用更新」。关闭「自动下载更新」即改为先提醒，再手动下载。
+- 常规更新只重启 Powertools 后台并重新挂载面板，可继续在当前 Codex 窗口工作。
+- 涉及宿主启动参数的版本提供「下次启动时应用」和「现在重启 Codex」。后者会再次确认。选择前者后，后台检测到 Codex 退出时才切换。
+- 新版会在首次成功挂载后确认生效。启动失败、验证时异常退出或连接窗口后挂载超时会恢复旧版。运行 `npm run status` 可查看生效版本和回滚信息。
+- 该入口仅在 macOS 后台安装模式提供。开发和独立预览仍使用源码热加载。
+
+维护者发布步骤见[发布指南](docs/RELEASE.md)。
 
 ### 离线预览窗口（macOS）
 

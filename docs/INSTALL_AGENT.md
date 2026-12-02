@@ -5,7 +5,7 @@
 ## 核心原则
 
 1. **零第三方依赖**：项目只使用 Node.js 标准库，**不需要运行 `npm install`**。
-2. **使用固定安装目录**：macOS `LaunchAgent` 配置文件会直接指向仓库中的 `desktop/daemon.mjs`。请默认克隆到持久目录 `~/.codex-powertools`（或用户指定的固定目录），**严禁克隆到 `/tmp` 或安装后删除/移动目录**。
+2. **源码与运行目录**：建议保留 `~/.codex-powertools` 作为维护用源码目录。安装器将固定启动器与各版本运行文件复制到 `~/Library/Application Support/Codex Powertools/`。
 3. **不触碰用户数据**：不要修改、移动或清理 `~/.codex` 中的会话日志、配置与登录状态。
 4. **默认不强行重启客户端**：除非用户明确要求立即重启，否则执行 `npm run setup` 时**不要**附带 `--relaunch`，避免打断正在进行的对话。
 5. **卸载命令注意**：卸载脚本是 `npm run uninstall`，不要运行 `npm uninstall`。
@@ -33,7 +33,7 @@ npm run setup
 ```
 
 - 如果 `~/.codex-powertools` 已存在：
-  - 先检查 `git -C ~/.codex-powertools remote -v` 是否为 `codex-powertools` 仓库；若是，走下方「覆盖升级」流程。
+  - 先检查 `git -C ~/.codex-powertools remote -v` 是否为 `codex-powertools` 仓库；若是，已安装的用户走下方更新流程，首次注册后台守护时继续运行 setup。
   - 若是无关目录，不要覆盖，先询问用户改用其他目录。
 - 常用可选参数（按需传递）：
   - `-- --app /path/to/App.app`：指定非默认应用路径。
@@ -59,19 +59,9 @@ npm test
 
 ## 4. 更新 / 升级
 
-1. 定位现有安装目录：
-   - 优先读取 `~/Library/LaunchAgents/com.codex-powertools.agent.plist` 中 `desktop/daemon.mjs` 的父目录；若未安装则默认使用 `~/.codex-powertools`。
-   - 同时检查原 plist 的 `ProgramArguments` 中是否包含自定义 `--app`、`--port` 或 `--home` 参数，重新执行 `npm run setup` 时原样保留。
-2. 确认工作区干净（`git status --short`）后拉取最新代码并刷新守护进程：
+打开 Powertools「设置 → 软件更新」，检查更新并按提示下载、应用。常规版本只重新挂载 Powertools。若提示重启 Codex，由用户决定时机。升级后通过 `npm run status` 核对生效版本。维护者发布方式见[发布指南](RELEASE.md)。
 
-```sh
-cd <安装目录>
-git pull --ff-only
-npm run setup
-npm run status
-```
-
-3. 如果本地存在未提交修改，不要擅自覆盖或 `git reset`，先告知用户再处理。
+需要从指定源码重新安装时，在工作区干净的前提下获取目标提交，保留 plist 中自定义的 `--app`、`--port`、`--home` 参数并运行 `npm run setup`。此操作将活动版本切换为当前源码版本。
 
 ## 5. 卸载
 

@@ -83,3 +83,22 @@ test('createSidebarMounter scans once and omits duplicate currentReport when hom
   assert.equal('currentReport' in capturedPayload, false);
 });
 
+
+test('managed windows receive update status and forward panel actions even when reports are cached', async () => {
+  const actions = [];
+  const status = { version: '0.1.0', target: '0.2.0' };
+  const mount = await createSidebarMounter({
+    home: '/tmp/sample', localHomes: async home => [home],
+    buildReport: async ({ now }) => ({ generatedAt: now.toISOString() }),
+    updates: { snapshot: () => status, action: (...args) => actions.push(args) },
+    runOnPages: async (_port, fn, arg) => {
+      assert.deepEqual(arg.updates, status);
+      if (fn === installSidebar) return [{ visible: true }, { visible: true }];
+      return [{ visible: true, upToDate: true }, { visible: true, upToDate: true,
+        action: { command: 'download', target: status.target } }];
+    }
+  });
+  await mount();
+  await mount();
+  assert.deepEqual(actions, [['download', '0.2.0']]);
+});

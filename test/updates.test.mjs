@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import test from 'node:test';
+import { prepareInstall } from '../desktop/agent.mjs';
+import { bootStore } from '../desktop/launcher.mjs';
+import { digest, stage, verifyRelease } from '../desktop/release-format.mjs';
+import { createUpdates } from '../desktop/updates.mjs';
+
+const exec = promisify(execFile);
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const keys = generateKeyPairSync('ed25519');
+const publicKey = keys.publicKey.export({ format: 'pem', type: 'spki' });
+
+async function fixture(t, { activation = 'reload', worker = "export async function start({health}) { health('attached'); }" } = {}) {
+  const root = await mkdtemp(path.join(tmpdir(), 'powertools-update-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await (await prepareInstall(root, repo))();
+  const store = bootStore(root);
+  await rm(path.join(root, 'release.pub'), { force: true });
+  const original = store.read().active;
+  const version = JSON.parse(await readFile(path.join(repo, 'package.json'))).version;
+  const target = version.split('.').map((n, i) => i === 2 ? Number(n) + 1 : n).join('.');
+  const pkg = Buffer.from(JSON.stringify({ 'package.json': JSON.stringify({ version: target }), 'desktop/managed.mjs': worker }));
+  const metadata = { format: 1, version: target, activation, notes: '测试更新', sha256: digest(pkg), bytes: pkg.length, minNode: '22.0.0' };
+  const manifest = JSON.stringify(metadata);
+  const envelope = { manifest, signature: sign(null, Buffer.from(manifest), keys.privateKey).toString('base64') };
+  let restarts = 0;
+  let payload = pkg;
+  let now = 100000000;
+  const addresses = [];
+  const download = async url => {
+    addresses.push(url);
+    if (url.endsWith('/release.pub')) return publicKey;
+    if (url.endsWith('/release.json')) return Buffer.from(JSON.stringify(envelope));
+    assert.ok(url.endsWith('/v' + target + '/powertools.json'));
+    return payload;
+  };
+  const make = () => createUpdates({ root, store, version, download, now: () => now, restart: () => { restarts++; } });
+  return { root, store, original, target, metadata, envelope, pkg, addresses, make, updates: make(),
+    get restarts() { return restarts; }, corrupt() { payload = Buffer.from('bad'); }, advance() { now += 31000; },
+    launch: () => exec(process.execPath, [path.join(root, 'launcher.mjs')]) };
+}
+
+test('signed release downloads in background, waits for apply and commits after a healthy boot', async t => {
+  const f = await fixture(t);
+  f.advance();
+  f.updates.tick({ action: 'idle' });
+  while (f.updates.snapshot().busy) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(f.updates.snapshot().ready, true);
+  assert.equal(f.store.read().active, f.original);
+  assert.equal(f.restarts, 0);
+  const resumed = f.make();
+  await resumed.action('apply', 'unrelated');
+  assert.equal(f.restarts, 0);
+  await resumed.action('apply', f.target);
+  assert.equal(f.store.read().previous, f.original);
+  await f.launch();
+  assert.equal(f.store.read().previous, null);
+  assert.equal(f.store.read().notice, '更新已应用');
+});
+
+test('ask first persists and deferred restart waits until Codex exits', async t => {
+  const f = await fixture(t, { activation: 'restart' });
+  await f.updates.action('ask');
+  const updates = f.make();
+  await updates.action('check');
+  assert.equal(updates.snapshot().ready, false);
+  assert.equal(f.addresses.length, 2);
+  await updates.action('download', f.target);
+  await updates.action('apply', f.target);
+  assert.equal(f.restarts, 0);
+  await updates.action('defer', f.target);
+  const resumed = f.make();
+  resumed.tick({ action: 'attach', pid: 99 });
+  assert.equal(f.restarts, 0);
+  resumed.tick({ action: 'idle' });
+  assert.equal(f.restarts, 1);
+  assert.equal(f.store.read().restartPid, null);
+});
+
+test('damaged download, tampered metadata, traversal and incompatible runtime are rejected', async t => {
+  const f = await fixture(t);
+  f.corrupt();
+  await f.updates.action('check');
+  assert.match(f.updates.snapshot().message, /校验失败/);
+  assert.equal(f.store.read().active, f.original);
+  assert.equal(f.updates.snapshot().ready, false);
+  assert.throws(() => verifyRelease({ ...f.envelope, manifest: f.envelope.manifest + ' ' }, publicKey), /签名/);
+  assert.throws(() => verifyRelease(f.envelope, publicKey, '20.0.0'), /Node/);
+  const files = Buffer.from(JSON.stringify({ ...JSON.parse(f.pkg), 'desktop/../../escape': 'invalid' }));
+  await assert.rejects(stage(f.root, files, { ...f.metadata, bytes: files.length, sha256: digest(files) }), /路径/);
+});
+
+test('failed trial boot rolls back through the installed launcher', async t => {
+  const f = await fixture(t, { worker: "throw Error('startup failed')" });
+  await f.updates.action('check');
+  await f.updates.action('apply', f.target);
+  await assert.rejects(f.launch(), /startup failed/);
+  assert.equal(f.store.read().active, f.original);
+  assert.match(f.store.read().notice, /已恢复/);
+});
+
+test('unexpected process termination rolls back on the next launch', async t => {
+  const f = await fixture(t, { worker: 'export function start() { process.exit(23); }' });
+  await f.updates.action('check');
+  await f.updates.action('apply', f.target);
+  await assert.rejects(f.launch(), { code: 23 });
+  assert.equal(f.store.read().started, true);
+  assert.equal(f.store.begin().active, f.original);
+});
+
+test('confirmed restart records only the currently attached PID', async t => {
+  const f = await fixture(t, { activation: 'restart' });
+  await f.updates.action('check');
+  await f.updates.action('restart', f.target);
+  assert.equal(f.restarts, 0);
+  f.updates.tick({ action: 'attach', pid: 100 });
+  await f.updates.action('restart', f.target);
+  assert.equal(f.store.read().restartPid, 100);
+  assert.equal(f.restarts, 1);
+});
+
+test('release command builds verifiable assets', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'powertools-pack-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const key = path.join(root, 'test-key');
+  await writeFile(key, keys.privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+  const out = path.join(root, 'dist');
+  const source = path.join(root, 'source');
+  await mkdir(source);
+  for (const name of ['desktop', 'scripts', 'package.json']) {
+    await cp(path.join(repo, name), path.join(source, name), { recursive: true });
+  }
+  await writeFile(path.join(source, 'release.pub'), publicKey);
+  await exec(process.execPath, [path.join(source, 'scripts/release.mjs'), '--key', key, '--out', out]);
+  const release = verifyRelease(JSON.parse(await readFile(path.join(out, 'release.json'))), publicKey);
+  assert.equal(release.sha256, digest(await readFile(path.join(out, 'powertools.json'))));
+});

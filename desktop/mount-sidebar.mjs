@@ -35,7 +35,8 @@ export function probeSidebar(expected) {
   }
   const upToDate = existing.generatedAt === expected.generatedAt
     && existing.currentGeneratedAt === expected.currentGeneratedAt;
-  return { mounted: true, visible: existing.visible(), upToDate };
+  const action = existing.syncUpdates?.(expected.updates);
+  return { mounted: true, visible: existing.visible(), upToDate, action };
 }
 
 export async function createSidebarMounter(values = {}) {
@@ -83,8 +84,12 @@ export async function createSidebarMounter(values = {}) {
       const probe = await runPages(port, probeSidebar, {
         instance,
         generatedAt: report.generatedAt,
-        currentGeneratedAt: currentReport.generatedAt
+        currentGeneratedAt: currentReport.generatedAt,
+        updates: values.updates?.snapshot()
       });
+      for (const result of probe) {
+        if (result.action) void values.updates?.action(result.action.command, result.action.target);
+      }
       if (probe.length && probe.every(r => r.upToDate)) return probe;
     }
     const payload = {
@@ -93,9 +98,13 @@ export async function createSidebarMounter(values = {}) {
       beamCss,
       report,
       ...(currentReport !== report ? { currentReport } : {}),
+      updates: values.updates?.snapshot(),
       offline: values.offline
     };
     const results = await runPages(port, installSidebar, payload, helpers);
+    for (const result of results) {
+      if (result.action) void values.updates?.action(result.action.command, result.action.target);
+    }
     lastMountedKey = key;
     return results;
   }

@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { bootStore, writeJson } from './launcher.mjs';
+import { digest, pack, stage, versionParts } from './release-format.mjs';
 import { execFile } from 'node:child_process';
-import { access, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -127,6 +130,27 @@ async function bootoutAndWait(serviceTarget, timeoutMs = 5000) {
   return !(await isAgentLoaded(serviceTarget));
 }
 
+const runtimeRoot = path.join(homedir(), 'Library/Application Support/Codex Powertools');
+
+export async function prepareInstall(root, source) {
+  const bytes = await pack(source);
+  const { version } = JSON.parse(await readFile(path.join(source, 'package.json')));
+  versionParts(version);
+  const active = await stage(root, bytes, { version, bytes: bytes.length, sha256: digest(bytes) });
+  const launcher = path.join(root, 'launcher.mjs');
+  const temporary = launcher + '.' + randomUUID();
+  await copyFile(path.join(root, 'versions', active, 'desktop/launcher.mjs'), temporary);
+  const publicKey = path.join(source, 'release.pub');
+  return async () => {
+    if (await fileExists(publicKey)) await copyFile(publicKey, path.join(root, 'release.pub'));
+    await rename(temporary, launcher);
+    const boot = path.join(root, 'boot.json');
+    const state = { active, previous: null, started: false, restartPid: null, deferred: false, staged: null, available: null, lastCheck: 0, notice: '' };
+    if (await fileExists(boot)) bootStore(root).save(state);
+    else writeJson(boot, state);
+  };
+}
+
 async function installAgent(values) {
   if (process.platform !== 'darwin') {
     throw Error('一键无感安装目前仅支持 macOS。');
@@ -143,7 +167,8 @@ async function installAgent(values) {
     throw Error(`未找到目标应用：${appPath}。可用 --app 指定应用路径。`);
   }
 
-  const daemonPath = fileURLToPath(new URL('./daemon.mjs', import.meta.url));
+  const activate = await prepareInstall(runtimeRoot, fileURLToPath(new URL('../', import.meta.url)));
+  const daemonPath = path.join(runtimeRoot, 'launcher.mjs');
   const plistPath = defaultPlistPath();
   const logPath = defaultLogPath();
   const nodePath = await resolveStableNodePath();
@@ -169,8 +194,9 @@ async function installAgent(values) {
   const serviceTarget = `${domain}/${AGENT_LABEL}`;
   await launchctl('enable', serviceTarget).catch(() => {});
   if (await isAgentLoaded(serviceTarget)) {
-    await bootoutAndWait(serviceTarget);
+    if (!await bootoutAndWait(serviceTarget)) throw Error('旧版守护尚未退出');
   }
+  await activate();
   await launchctl('bootstrap', domain, plistPath);
 
   let loaded = false;
@@ -211,7 +237,8 @@ async function uninstallAgent(values) {
   const plistPath = defaultPlistPath();
   const domain = guiDomain();
   const serviceTarget = `${domain}/${AGENT_LABEL}`;
-  await bootoutAndWait(serviceTarget);
+  if (!await bootoutAndWait(serviceTarget)) throw Error('后台守护尚未退出');
+  await rm(runtimeRoot, { recursive: true, force: true });
   await rm(plistPath, { force: true });
   await runOnCodexPages(values.port, installSidebar, null).catch(() => {});
   console.log('已停止并移除 Codex Powertools 后台守护。');
@@ -225,6 +252,12 @@ async function showStatus(values) {
   const plistPath = defaultPlistPath();
   const logPath = defaultLogPath();
   const installed = await fileExists(plistPath);
+  if (await fileExists(path.join(runtimeRoot, 'boot.json'))) {
+    const state = bootStore(runtimeRoot).read();
+    const pkg = JSON.parse(await readFile(path.join(runtimeRoot, 'versions', state.active, 'package.json')));
+    console.log('Powertools v' + pkg.version + (state.previous ? ' · 等待首次挂载验证' : ''));
+    if (state.notice) console.log(state.notice);
+  }
   console.log('后台守护配置：' + (installed ? '已安装' : '未安装') + ` (${plistPath})`);
 
   try {

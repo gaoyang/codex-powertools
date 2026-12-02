@@ -10,7 +10,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   let currentReport = payload.currentReport ?? report;
   if (previous?.instance === payload.instance) {
     previous.update(report, currentReport);
-    return { mounted: true, visible: previous.visible() };
+    const action = previous.syncUpdates?.(payload.updates);
+    return { mounted: true, visible: previous.visible(), action };
   }
   const reopen = previous?.isOpen();
   const state = previous?.state?.();
@@ -35,6 +36,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       outline:2px solid var(--color-token-focus-border,#367ff5);outline-offset:2px
     }
     #codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
+    #codex-powertools-entry[data-update-ready]{position:relative}
+    #codex-powertools-entry[data-update-ready]::after{content:"";position:absolute;right:4px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa)}
     #codex-powertools-entry-tip{
       position:fixed;z-index:60;pointer-events:none;white-space:nowrap;
       background:var(--tooltip-background-color,light-dark(#1a1c1f,#fff));
@@ -98,6 +101,44 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   entry.append(glyph(gauge));
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
+  let pendingUpdate, lastUpdate;
+  function syncUpdates(info) {
+    const pending = pendingUpdate;
+    pendingUpdate = undefined;
+    if (!info) return;
+    const signature = JSON.stringify(info);
+    if (!pending && signature === lastUpdate) return;
+    lastUpdate = signature;
+    $('#software-update').hidden = false;
+    entry.toggleAttribute('data-update-ready', Boolean(info.target));
+    tip.textContent = info.target ? name + ' · 软件更新可用' : name;
+    entry.setAttribute('aria-label', tip.textContent);
+    $('#update-version').textContent = '当前 v' + info.version + (info.target ? ' → v' + info.target + ' · ' + Math.ceil(info.size / 1024) + ' KB' : '');
+    $('#update-message').textContent = info.message;
+    $('#update-notes').textContent = info.notes ? ' ' + info.notes : '';
+    $('#update-auto').checked = info.auto;
+    $('#update-auto').disabled = info.busy || info.trial;
+    const restart = info.activation === 'restart';
+    const visible = { check: true, download: info.target && !info.ready, apply: info.ready && !restart,
+      defer: info.ready && restart && !info.deferred, restart: info.ready && restart };
+    for (const button of view.querySelectorAll('[data-update]')) {
+      button.hidden = !visible[button.dataset.update];
+      button.disabled = info.busy || info.trial;
+    }
+    function queue(command) {
+      pendingUpdate = { command, target: info.target };
+      $('#update-message').textContent = '正在处理…';
+    }
+    $('#software-update').onclick = event => {
+      const command = event.target.closest('button')?.dataset.update;
+      if (!command || (command === 'restart' && !window.confirm('现在退出并重新打开 Codex？进行中的任务可能中断。'))) return;
+      queue(command);
+    };
+    $('#update-auto').onchange = event => queue(event.target.checked ? 'auto' : 'ask');
+    return pending;
+  }
+  syncUpdates(payload.updates);
+
   const formatTime = t => new Date(t).toLocaleString('zh-CN', { hour12: false });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
   const localDate = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -647,6 +688,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme'] });
   mount();
   const api = {
+    syncUpdates,
     instance: payload.instance,
     generatedAt: report.generatedAt,
     currentGeneratedAt: currentReport.generatedAt,
