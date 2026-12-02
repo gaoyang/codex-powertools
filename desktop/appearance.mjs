@@ -2,7 +2,7 @@
 export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
-  const defaults = { composer:true, sidebar:true, powerSlider:true, composerPalette:'accent', sidebarPalette:'sync',
+  const defaults = { composer:true, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
