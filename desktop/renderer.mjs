@@ -643,13 +643,18 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','role','data-app-action-sidebar-thread-active','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme'] });
   mount();
-  window[key] = {
+  const api = {
     instance: payload.instance,
+    generatedAt: report.generatedAt,
+    currentGeneratedAt: currentReport.generatedAt,
     visible: () => entry.getBoundingClientRect().width > 0,
     update(next, nextCurrent) {
+      if (report.generatedAt === next.generatedAt && currentReport.generatedAt === nextCurrent.generatedAt) return;
       const previousLimit = latestDate();
       report = next;
       currentReport = nextCurrent;
+      api.generatedAt = report.generatedAt;
+      api.currentGeneratedAt = currentReport.generatedAt;
       if (datePicker.matches(':popover-open') && latestDate() !== previousLimit) {
         showDateMonth(monthShown.getFullYear(), monthShown.getMonth(), view.activeElement?.dataset.date);
       }
@@ -677,6 +682,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       delete window[key];
     }
   };
+  window[key] = api;
   if (reopen && entry.isConnected) {
     open();
     host.scrollTop = state?.scrollTop ?? 0;

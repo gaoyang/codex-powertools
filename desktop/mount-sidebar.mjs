@@ -28,26 +28,41 @@ async function localHomes(current, home) {
   return [home, current, ...others.filter(Boolean)];
 }
 
+export function probeSidebar(expected) {
+  const existing = window[Symbol.for('codex-powertools.sidebar')];
+  if (!existing || existing.instance !== expected.instance) {
+    return { mounted: false, visible: false, upToDate: false };
+  }
+  const upToDate = existing.generatedAt === expected.generatedAt
+    && existing.currentGeneratedAt === expected.currentGeneratedAt;
+  return { mounted: true, visible: existing.visible(), upToDate };
+}
+
 export async function createSidebarMounter(values = {}) {
   const [template, beamCss] = await Promise.all(['./overview.html','./vendor/agy/sidebar-beam.css']
     .map(file => readFile(new URL(file,import.meta.url),'utf8')));
   const instance = randomUUID();
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod];
+  const runPages = values.runOnPages ?? runOnCodexPages;
+  const build = values.buildReport ?? buildReport;
+  const resolveHomes = values.localHomes ?? localHomes;
+  const nowFn = values.now ?? (() => new Date());
   const cache = values.cache === false ? undefined : new Map();
   const currentCache = values.cache === false ? undefined : new Map();
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
   let report, currentReport;
   let refreshPromise;
+  let lastMountedKey = '';
   async function ensureReports() {
-    if (report && Date.now() - Date.parse(report.generatedAt) < 30000) return;
+    if (report && nowFn().getTime() - Date.parse(report.generatedAt) < 30000) return;
     if (!refreshPromise) {
       refreshPromise = (async () => {
-        const homes = await localHomes(currentHome, home);
-        const now = new Date();
+        const homes = await resolveHomes(currentHome, home);
+        const now = nowFn();
         [report, currentReport] = await Promise.all([
-          buildReport({ homes, cache, now }),
-          buildReport({ home:currentHome, cache:currentCache, now })
+          build({ homes, cache, now }),
+          build({ home:currentHome, cache:currentCache, now })
         ]);
       })().finally(() => { refreshPromise = undefined; });
     }
@@ -55,8 +70,19 @@ export async function createSidebarMounter(values = {}) {
   }
   async function mountOnce(port = values.port) {
     await ensureReports();
-    return runOnCodexPages(port, installSidebar,
+    const key = `${report.generatedAt}|${currentReport.generatedAt}`;
+    if (lastMountedKey === key) {
+      const probe = await runPages(port, probeSidebar, {
+        instance,
+        generatedAt: report.generatedAt,
+        currentGeneratedAt: currentReport.generatedAt
+      });
+      if (probe.length && probe.every(r => r.upToDate)) return probe;
+    }
+    const results = await runPages(port, installSidebar,
       { instance, template, beamCss, report, currentReport, offline:values.offline }, helpers);
+    lastMountedKey = key;
+    return results;
   }
   mountOnce.warmup = () => ensureReports().catch(() => {});
   return mountOnce;
