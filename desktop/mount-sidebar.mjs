@@ -13,6 +13,7 @@ import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
 import { installAppearance } from './appearance.mjs';
 import { MESSAGES, installI18n, readCodexLocale } from './i18n.mjs';
+import { installLiveQuota } from './live-quota.mjs';
 import { mountComposerBeam } from './composer-beam.mjs';
 import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
 
@@ -51,7 +52,7 @@ export async function createSidebarMounter(values = {}) {
     values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota];
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;

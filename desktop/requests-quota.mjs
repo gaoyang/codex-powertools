@@ -106,23 +106,28 @@ export function installRecords(view, report, i18n) {
       windows.append(box);
     }
   }
+  let currentLimits = report.limits || [];
+  function sampleTimeText(sample) {
+    const time = fullDate(sample.at);
+    return sample.live
+      ? tr('quota.syncedAt', '同步于 ' + time, { time })
+      : tr('quota.sampledAt', '采样于 ' + time, { time });
+  }
   function quotaSnapshot(sample) {
     const list = $('#quota-snapshot .items');
-    $('#quota-snapshot .sample-time').textContent = sample
-      ? tr('quota.sampledAt', '采样于 ' + fullDate(sample.at), { time: fullDate(sample.at) })
-      : '';
+    $('#quota-snapshot .sample-time').textContent = sample ? sampleTimeText(sample) : '';
     list.replaceChildren();
     if (sample) appendQuotaWindows(list, sample);
     else list.append(el('small', tr('quota.empty', '本机日志尚无额度采样。')));
   }
   function quotas() {
     const list = $('#quota .items');
-    const limits = report.limits;
+    const limits = currentLimits;
     list.replaceChildren();
     for (const sample of limits) {
       const card = el('article',null,'quota-group');
       const head = el('header');
-      head.append(el('b',sample.limitId || 'Codex'),el('small', tr('quota.sampledAt', '采样于 ' + fullDate(sample.at), { time: fullDate(sample.at) })));
+      head.append(el('b',sample.limitId || 'Codex'),el('small', sampleTimeText(sample)));
       const windows = el('div',null,'quota-windows');
       appendQuotaWindows(windows, sample);
       card.append(head,windows);
@@ -136,5 +141,9 @@ export function installRecords(view, report, i18n) {
   $('#prev').onclick = () => { page--; requests(); };
   $('#next').onclick = () => { page++; requests(); };
   filters();
-  return { requests, quotas, quotaSnapshot, refresh: filters, update(next) { report = next; filters(); } };
+  return {
+    requests, quotas, quotaSnapshot, refresh: filters,
+    updateLimits(nextLimits) { currentLimits = nextLimits || []; },
+    update(next) { report = next; currentLimits = next.limits || []; filters(); }
+  };
 }

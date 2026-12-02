@@ -110,6 +110,7 @@ export const MESSAGES = {
     'quota.expiredAt': '已过重置时间 · {time}',
     'quota.noResetTime': '未提供重置时间',
     'quota.sampledAt': '采样于 {time}',
+    'quota.syncedAt': '同步于 {time}',
     'quota.empty': '本机日志尚无额度采样。',
 
     'footer.currentOnline': '当前在线日志快照',
@@ -318,6 +319,7 @@ export const MESSAGES = {
     'quota.expiredAt': 'Reset time passed · {time}',
     'quota.noResetTime': 'No reset time provided',
     'quota.sampledAt': 'Sampled {time}',
+    'quota.syncedAt': 'Synced {time}',
     'quota.empty': 'No quota samples found in local logs.',
 
     'footer.currentOnline': 'Current online log snapshot',

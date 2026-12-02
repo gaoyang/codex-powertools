@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -522,6 +522,13 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (day >= firstDate && day <= latestDate()) showDateMonth(date.getFullYear(), date.getMonth(), day);
   };
   if (state?.period) $('#period').value = state.period;
+  const formatDateRange = (start, end) => [start, end].map(date => date.replaceAll('-', '/')).join(' ~ ');
+
+  const formatRangeTime = timestamp => {
+    const date = new Date(timestamp);
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('/') + ' ' + date.toTimeString().slice(0, 8);
+  };
+
   function render() {
     const { periods, days, generatedAt, quota, activityEvents } = overviewReport();
     quotaOption.hidden = !periods.quotaWeek;
@@ -543,12 +550,15 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       ? customPeriod(days, ...dateRange) : periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
     if (custom) {
-      const label = customRange.join(' — ');
+      const label = formatDateRange(...customRange);
       dateTrigger.querySelector('span').textContent = label;
       dateTrigger.setAttribute('aria-label', t('overview.customDateAria', { range: label }));
+    } else if (['rolling', 'quotaWeek'].includes(period)) {
+      $('#dates').textContent = i18n.locale === 'en'
+        ? formatRangeTime(start) + ' ~ ' + formatRangeTime(end)
+        : formatTime(start) + ' — ' + formatTime(end);
     } else {
-      $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
-        : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
+      $('#dates').textContent = formatDateRange(localDate(new Date(start)), localDate(new Date(end - 1)));
     }
     const snapshot = Date.parse(generatedAt);
     const series = cells.filter(c => c.start <= snapshot && c.end > c.start);
@@ -669,12 +679,27 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     statsCard.hidden = !modelStats.length;
     records.quotaSnapshot(quota);
   }
+  const liveQuota = typeof installLiveQuota === 'function'
+    ? installLiveQuota(!payload.offline)
+    : {
+      samples: [],
+      merge: (quota, limits) => ({ quota, limits: limits || [] }),
+      sync: () => false,
+      subscribe: () => () => {},
+      dispose() {}
+    };
+  const withLiveQuota = source => {
+    if (!source || !liveQuota.samples.length) return source;
+    const merged = liveQuota.merge(source.quota, source.limits, liveQuota.samples);
+    return { ...source, quota: merged.quota, limits: merged.limits };
+  };
+  const mergedReport = () => withLiveQuota(report);
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
-  const records = installRecords(view,report,i18n);
-  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n);
+  const records = installRecords(view, mergedReport(), i18n);
+  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
-  const overviewReport = () => usage === 'current' ? currentReport : report;
+  const overviewReport = () => withLiveQuota(usage === 'current' ? currentReport : report);
   const languageSelect = $('#language-preference');
   if (languageSelect) {
     languageSelect.value = i18n.preference;
@@ -751,6 +776,13 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   }
   $('#period').onchange = render;
   i18n.subscribe(applyLanguage);
+  liveQuota.subscribe(() => {
+    const merged = mergedReport();
+    records.updateLimits?.(merged.limits);
+    appearance.setQuota(merged.quota);
+    if (tab === 'overview') records.quotaSnapshot(overviewReport().quota);
+    if (tab === 'quota') records.quotas();
+  });
   applyLanguage();
 
   function open() {
@@ -758,6 +790,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const workspace = entry.closest('[data-app-shell-workspace]');
     if (!workspace?.querySelector(':scope > [data-app-shell-active-page]')) return;
     workspace.append(host);
+    liveQuota.sync(true);
     appearance.sync();
     entry.setAttribute('aria-current', 'page');
     $('h1').focus({ preventScroll: true });
@@ -812,6 +845,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       }
     }
     i18n.sync();
+    liveQuota.sync();
     appearance.sync();
     const anchor = rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
       ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
@@ -859,8 +893,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       if (datePicker.matches(':popover-open') && latestDate() !== previousLimit) {
         showDateMonth(monthShown.getFullYear(), monthShown.getMonth(), view.activeElement?.dataset.date);
       }
-      records.update(next);
-      appearance.setQuota(next.quota);
+      liveQuota.sync(true);
+      const merged = mergedReport();
+      records.update(merged);
+      appearance.setQuota(merged.quota);
       selectTab(tab);
     },
     isOpen: () => host.isConnected,
@@ -871,6 +907,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       railObserver.disconnect();
       heatObserver.disconnect();
       i18n.dispose();
+      liveQuota.dispose();
       appearance.dispose();
       cancelAnimationFrame(frame);
       document.removeEventListener('click', leaveForNavigation, true);
