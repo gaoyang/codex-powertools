@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 import { prepareInstall } from '../desktop/agent.mjs';
 import { bootStore } from '../desktop/launcher.mjs';
-import { digest, stage, verifyRelease } from '../desktop/release-format.mjs';
+import { digest, pack, readBuildInfo, stage, verifyRelease } from '../desktop/release-format.mjs';
 import { createUpdates } from '../desktop/updates.mjs';
 
 const exec = promisify(execFile);
@@ -141,4 +141,17 @@ test('release command builds verifiable assets', async t => {
   await exec(process.execPath, [path.join(source, 'scripts/release.mjs'), '--key', key, '--out', out]);
   const release = verifyRelease(JSON.parse(await readFile(path.join(out, 'release.json'))), publicKey);
   assert.equal(release.sha256, digest(await readFile(path.join(out, 'powertools.json'))));
+});
+
+test('pack embeds git commit build info and staged installs read it without .git', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'powertools-build-info-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const packed = await pack(repo);
+  const files = JSON.parse(packed);
+  const embedded = JSON.parse(files['desktop/build-info.json']);
+  assert.match(embedded.commit, /^[a-f0-9]{4,40}(?:-dirty)?$/i);
+  const version = JSON.parse(files['package.json']).version;
+  const dirName = await stage(root, packed, { version, bytes: packed.length, sha256: digest(packed) });
+  const stagedInfo = await readBuildInfo(path.join(root, 'versions', dirName));
+  assert.deepEqual(stagedInfo, { version, commit: embedded.commit });
 });

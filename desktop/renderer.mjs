@@ -101,32 +101,96 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   entry.append(glyph(gauge));
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
-  let pendingUpdate, lastUpdate;
+  let pendingUpdate, lastUpdate, currentUpdate;
+  let versionMode = state?.versionMode === 'commit' ? 'commit' : 'version';
+  const buildVersion = payload.build?.version ?? '';
+  const buildCommit = payload.build?.commit ?? '';
+  function renderVersion(info) {
+    const version = info?.version || buildVersion;
+    const commit = info?.commit || buildCommit;
+    const button = $('#update-version');
+    if (!button) return;
+    const showCommit = versionMode === 'commit' && Boolean(commit);
+    button.dataset.mode = showCommit ? 'commit' : 'version';
+    button.textContent = showCommit ? commit : (version ? 'v' + version : '—');
+    button.disabled = !commit;
+    button.title = commit
+      ? (showCommit ? '当前 Git Commit，点击切回版本号' : '当前版本号，点击切换为 Git Commit')
+      : '当前构建未包含 Git Commit 信息';
+    button.setAttribute('aria-label', showCommit ? '切换为大版本号' : '切换为 Git Commit Hash');
+    const targetEl = $('#update-target');
+    if (targetEl) {
+      const hasTarget = Boolean(info?.target);
+      targetEl.hidden = !hasTarget;
+      targetEl.textContent = hasTarget
+        ? '→ v' + info.target + (info.size ? ' · ' + Math.ceil(info.size / 1024) + ' KB' : '')
+        : '';
+    }
+  }
+  const versionButton = $('#update-version');
+  if (versionButton) {
+    versionButton.onclick = event => {
+      event.stopPropagation();
+      const commit = currentUpdate?.commit || buildCommit;
+      if (!commit) return;
+      versionMode = versionMode === 'commit' ? 'version' : 'commit';
+      renderVersion(currentUpdate);
+    };
+  }
   function syncUpdates(info) {
     const pending = pendingUpdate;
     pendingUpdate = undefined;
-    if (!info) return;
+    currentUpdate = info;
+    if (!info) {
+      if (buildVersion || buildCommit) {
+        $('#software-update').hidden = false;
+        renderVersion(null);
+        const checkBtn = view.querySelector('[data-update="check"]');
+        if (checkBtn) checkBtn.hidden = true;
+        const autoRow = $('#update-auto-row');
+        if (autoRow) autoRow.hidden = true;
+        const statusRow = $('#update-status-row');
+        if (statusRow) statusRow.hidden = false;
+        $('#update-message').textContent = '本地开发模式运行中';
+        const notes = $('#update-notes');
+        if (notes) { notes.hidden = true; notes.textContent = ''; }
+      }
+      return;
+    }
     const signature = JSON.stringify(info);
     if (!pending && signature === lastUpdate) return;
     lastUpdate = signature;
     $('#software-update').hidden = false;
+    const autoRow = $('#update-auto-row');
+    if (autoRow) autoRow.hidden = false;
     entry.toggleAttribute('data-update-ready', Boolean(info.target));
     tip.textContent = info.target ? name + ' · 软件更新可用' : name;
     entry.setAttribute('aria-label', tip.textContent);
-    $('#update-version').textContent = '当前 v' + info.version + (info.target ? ' → v' + info.target + ' · ' + Math.ceil(info.size / 1024) + ' KB' : '');
-    $('#update-message').textContent = info.message;
-    $('#update-notes').textContent = info.notes ? ' ' + info.notes : '';
+    renderVersion(info);
+    $('#update-message').textContent = info.message || '';
+    const notesEl = $('#update-notes');
+    if (notesEl) {
+      notesEl.hidden = !info.notes;
+      notesEl.textContent = info.notes || '';
+    }
     $('#update-auto').checked = info.auto;
     $('#update-auto').disabled = info.busy || info.trial;
     const restart = info.activation === 'restart';
-    const visible = { check: true, download: info.target && !info.ready, apply: info.ready && !restart,
-      defer: info.ready && restart && !info.deferred, restart: info.ready && restart };
+    const visible = { check: true, download: Boolean(info.target && !info.ready), apply: Boolean(info.ready && !restart),
+      defer: Boolean(info.ready && restart && !info.deferred), restart: Boolean(info.ready && restart) };
     for (const button of view.querySelectorAll('[data-update]')) {
       button.hidden = !visible[button.dataset.update];
       button.disabled = info.busy || info.trial;
     }
+    const statusRow = $('#update-status-row');
+    if (statusRow) {
+      const hasAction = visible.download || visible.apply || visible.defer || visible.restart;
+      statusRow.hidden = !info.message && !info.notes && !hasAction;
+    }
     function queue(command) {
       pendingUpdate = { command, target: info.target };
+      const row = $('#update-status-row');
+      if (row) row.hidden = false;
       $('#update-message').textContent = '正在处理…';
     }
     $('#software-update').onclick = event => {
@@ -555,7 +619,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   }
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view,report);
-  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview);
+  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
   const mode = payload.offline ? '离线' : '在线';
@@ -709,7 +773,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     },
     isOpen: () => host.isConnected,
     state: () => ({ tab, usage, period:$('#period').value, customRange,
-      scrollTop: host.scrollTop, preview: appearance.previewState() }),
+      scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
       observer.disconnect();
       heatObserver.disconnect();

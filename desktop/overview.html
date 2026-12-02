@@ -221,6 +221,17 @@ tr.drop .ratio {color:light-dark(#a65121,#edac77)}
 .pager {justify-content:flex-end;flex-wrap:wrap;padding:12px 14px}
 .pager output {margin-right:auto;color:var(--muted);font-size:12px}
 .pager button,.try,.palettes button {font-size:12px;border:1px solid var(--line);background:var(--base);border-radius:7px;padding:4px 10px}
+.pager button:hover:not(:disabled),.try:hover:not(:disabled),.palettes button:hover:not(:disabled) {background:var(--raised)}
+.btn {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;white-space:nowrap;
+  min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--base);color:var(--text);font-size:12px;font-weight:500;line-height:1;
+  transition:background-color .12s ease,border-color .12s ease,opacity .12s ease
+}
+.btn:hover:not(:disabled) {background:var(--raised);border-color:color-mix(in srgb,var(--text) 20%,var(--base))}
+.btn:active:not(:disabled) {opacity:.85}
+.btn-primary {background:var(--text);color:var(--base);border-color:transparent}
+.btn-primary:hover:not(:disabled) {background:color-mix(in srgb,var(--text) 88%,var(--base));border-color:transparent}
 button:disabled,fieldset:disabled {opacity:.5}
 button:disabled {cursor:default}
 .empty {color:var(--muted);padding:32px;text-align:center}
@@ -234,7 +245,29 @@ button:disabled {cursor:default}
 #quota-snapshot .quota + .quota {margin-top:16px}
 #quota-snapshot .quota progress {height:5px;margin:6px 0}
 .setting-head,.option {justify-content:space-between}
+.setting-head:last-child {border-bottom:0}
 .setting-head small {display:block;margin-top:3px}
+.setting-body {padding:0 18px}
+.setting-body .option {border-bottom:0;padding:13px 0}
+.setting-body .option:not([hidden]) ~ .option:not([hidden]) {border-top:1px solid var(--line)}
+.option-copy {min-width:0;display:flex;flex-direction:column;gap:2px}
+.option-copy label {font-weight:480}
+.option-copy small {font-size:12px;line-height:1.4}
+.update-version-row {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:12px}
+.version-toggle {
+  display:inline-flex;align-items:center;padding:1px 7px;border:1px solid var(--line);border-radius:6px;
+  background:var(--base);color:var(--text);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,monospace;font-size:11.5px;line-height:1.5;
+  transition:background-color .12s ease,border-color .12s ease,color .12s ease
+}
+.version-toggle:hover {background:var(--raised);border-color:color-mix(in srgb,var(--text) 20%,var(--base))}
+.version-toggle[data-mode="commit"] {
+  color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--base));
+  border-color:color-mix(in srgb,var(--blue) 30%,var(--base))
+}
+.update-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none}
+#update-message {font-size:13px;color:var(--text)}
+#settings-status {display:block;margin-top:10px;font-size:12px}
 .switch {appearance:none;flex:none;width:33px;height:20px;border:1px solid var(--line);border-radius:20px;background:var(--idle);cursor:pointer;position:relative}
 .switch:before {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .15s}
 .switch:checked {background:var(--blue)}
@@ -248,7 +281,14 @@ fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
 .speed input {width:clamp(100px,18vw,210px);accent-color:var(--blue)}
 .speed output {width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
 .sample {position:relative;border-radius:11px;min-width:0;flex:1;min-height:39px;padding:8px 14px;border:1px solid var(--line);color:var(--muted);background:var(--base);font-size:12px}
-.preview-row {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:15px}
+.sample-thread {flex:0 1 268px;min-height:34px;padding:6px 10px;gap:8px;border:0;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px}
+.sample-thread-spinner {flex:none;width:14px;height:14px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--muted) 32%,transparent);border-top-color:var(--muted);animation:cpt-spin .9s linear infinite}
+fieldset:disabled .sample-thread-spinner {animation-play-state:paused}
+.sample-thread-title {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:450}
+.sample-thread-time {flex:none;font-size:11px;color:var(--muted)}
+@keyframes cpt-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.sample-thread-spinner {animation:none}}
+.preview-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:15px}
 .preview-row .try {white-space:nowrap}
 .sample svg {width:15px;height:15px}
 input:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
@@ -339,15 +379,45 @@ input[type=search]:focus-visible {outline:0}
         <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色"></div></div>
         <div class="custom-colors option" hidden><span>自定义色板</span></div>
         <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度"><output></output></span></label>
-        <div class="preview-row"><div id="sidebar-sample" class="sample">正在工作的会话</div><button class="try" type="button"></button></div>
+        <div class="preview-row"><div id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-spinner" aria-hidden="true"></span><span class="sample-thread-title">优化侧栏会话流光与设置面板</span><span class="sample-thread-time">刚刚</span></div><button class="try" type="button"></button></div>
       </fieldset>
     </article>
+    <article class="setting" id="power-slider-options">
+      <div class="setting-head"><div><h2>滑动块动效增强</h2><small>为模型选择器的滑动块启用渐变光晕与粒子动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="滑动块动效增强"></div>
+    </article>
     <article class="setting" id="software-update" hidden>
-      <div class="setting-head"><div><h2>软件更新</h2><small id="update-version"></small></div><button data-update="check">检查更新</button></div>
-      <div class="option"><label for="update-auto">自动下载更新</label><input id="update-auto" class="switch" type="checkbox" role="switch"></div>
-      <div class="option"><div><span role="status" id="update-message"></span><small id="update-notes"></small></div>
-        <div><button data-update="download" hidden>下载更新</button><button data-update="apply" hidden>应用更新</button>
-        <button data-update="defer" hidden>下次启动时应用</button><button data-update="restart" hidden>现在重启 Codex</button></div></div>
+      <div class="setting-head">
+        <div>
+          <h2>软件更新</h2>
+          <small class="update-version-row">
+            <span>当前版本</span>
+            <button type="button" id="update-version" class="version-toggle" data-mode="version" title="点击切换版本号 / Git Commit"></button>
+            <span id="update-target" hidden></span>
+          </small>
+        </div>
+        <button type="button" class="btn" data-update="check">检查更新</button>
+      </div>
+      <div class="setting-body">
+        <div class="option" id="update-auto-row">
+          <div class="option-copy">
+            <label for="update-auto">自动下载更新</label>
+            <small>发现新版本后自动在后台下载并校验，应用前仍需确认。</small>
+          </div>
+          <input id="update-auto" class="switch" type="checkbox" role="switch">
+        </div>
+        <div class="option" id="update-status-row" hidden>
+          <div class="option-copy">
+            <span role="status" id="update-message"></span>
+            <small id="update-notes" hidden></small>
+          </div>
+          <div class="update-actions">
+            <button type="button" class="btn btn-primary" data-update="download" hidden>下载更新</button>
+            <button type="button" class="btn btn-primary" data-update="apply" hidden>应用更新</button>
+            <button type="button" class="btn" data-update="defer" hidden>下次启动时应用</button>
+            <button type="button" class="btn btn-primary" data-update="restart" hidden>现在重启 Codex</button>
+          </div>
+        </div>
+      </div>
     </article>
     <small id="settings-status" role="status"></small>
   </section>

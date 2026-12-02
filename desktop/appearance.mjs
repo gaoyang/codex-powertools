@@ -1,7 +1,7 @@
-// Runs in the Codex renderer. Only the working indicator and composer controls are inspected.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview) {
+// Runs in the Codex renderer. Decorates the native controls in place.
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss) {
   const key = 'codex-powertools.appearance.v1';
-  const defaults = { composer:true, sidebar:true, composerPalette:'accent', sidebarPalette:'sync',
+  const defaults = { composer:true, sidebar:true, powerSlider:true, composerPalette:'accent', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
@@ -26,6 +26,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     if (Array.isArray(value?.custom) && value.custom.length === 3 && value.custom.every(c => /^#[a-f0-9]{6}$/i.test(c))) settings.custom = value.custom;
     if (['sweep','pulse-inner','pulse-outside'].includes(value?.sidebarStyle)) settings.sidebarStyle = value.sidebarStyle;
+    if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
   }
   load();
   const sheet = new CSSStyleSheet();
@@ -35,7 +36,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
   const rootStyle = document.createElement('style');
-  rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}';
+  rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}\n' + powerSliderCss;
   const probe = document.createElement('span');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;color:var(--color-token-focus-border,var(--color-text-info,#367ff5))';
   function colors(name) {
@@ -83,8 +84,211 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   const workingRow = '[data-app-action-sidebar-thread-row]';
   const stop = 'button:is([aria-label="Stop"],[aria-label="停止"],[aria-label="停止生成"],[data-testid="stop-button"])';
+  const sliders = new Map();
+  const webglGuardKey = Symbol.for('codex-powertools.power-slider-webgl-guard');
+  let webglGuarded = false;
+  function acquireWebglGuard() {
+    if (webglGuarded || typeof HTMLCanvasElement === 'undefined') return;
+    let state = globalThis[webglGuardKey];
+    if (!state) {
+      const original = HTMLCanvasElement.prototype.getContext;
+      const wrapped = function (type, attrs) {
+        if ((type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')
+          && this.closest?.('[data-model-picker-power-slider]')) return null;
+        return original.call(this, type, attrs);
+      };
+      state = { count: 0, original, wrapped };
+      globalThis[webglGuardKey] = state;
+      HTMLCanvasElement.prototype.getContext = wrapped;
+    }
+    state.count++;
+    webglGuarded = true;
+  }
+  function releaseWebglGuard() {
+    if (!webglGuarded) return;
+    webglGuarded = false;
+    const state = globalThis[webglGuardKey];
+    if (!state) return;
+    if (--state.count <= 0) {
+      if (HTMLCanvasElement.prototype.getContext === state.wrapped) HTMLCanvasElement.prototype.getContext = state.original;
+      delete globalThis[webglGuardKey];
+    }
+  }
+  function syncPowerSliderGuard() {
+    if (settings.powerSlider) acquireWebglGuard();
+    else releaseWebglGuard();
+  }
+  const sliderRamps = {
+    normal: [
+      [[56,189,248], [59,130,246], [79,120,246], [99,102,241]],
+      [[67,97,238],  [91,99,245],  [115,91,242], [136,84,240]],
+      [[109,74,255], [140,77,245], [178,73,237], [201,75,224]],
+      [[139,92,246], [192,70,245], [230,73,184], [244,98,141]]
+    ],
+    fast: [
+      [[34,211,238], [56,189,248], [96,165,250], [129,140,248]],
+      [[45,212,191], [56,178,252], [124,116,250],[168,85,247]],
+      [[168,85,247], [124,124,250],[96,165,250], [217,70,239]],
+      [[224,78,232], [150,117,250],[92,184,255], [244,85,166]]
+    ]
+  };
+  function sampleRamp(ramp, ratio) {
+    const pos = Math.max(0, Math.min(1, ratio)) * (ramp.length - 1);
+    const lo = Math.floor(pos), hi = Math.ceil(pos), t = pos - lo;
+    return ramp[lo].map((c, i) => {
+      const n = ramp[hi][i];
+      return 'rgb(' + Math.round(c[0] + (n[0] - c[0]) * t) + ' ' +
+        Math.round(c[1] + (n[1] - c[1]) * t) + ' ' +
+        Math.round(c[2] + (n[2] - c[2]) * t) + ')';
+    });
+  }
+  function readSliderRatio(root, input) {
+    const max = Number(input?.getAttribute('aria-valuemax'));
+    const now = Number(input?.getAttribute('aria-valuenow'));
+    if (Number.isFinite(max) && max > 0 && Number.isFinite(now)) return Math.max(0, Math.min(1, now / max));
+    const ticks = root.querySelectorAll('[class^="Tick-"]');
+    if (!ticks.length) return root.getAttribute('data-highlighted') === 'true' ? 1 : 0;
+    let selected = 0;
+    for (const tick of ticks) if (tick.getAttribute('data-selected') === 'true') selected++;
+    return Math.max(0, Math.min(1, (Math.max(selected, 1) - 1) / Math.max(ticks.length - 1, 1)));
+  }
+  function syncSliders() {
+    syncPowerSliderGuard();
+    if (!settings.powerSlider) {
+      for (const cleanup of sliders.values()) cleanup();
+      sliders.clear();
+      return;
+    }
+    for (const [thumb, cleanup] of sliders) {
+      if (!thumb.isConnected) { cleanup(); sliders.delete(thumb); }
+    }
+    for (const thumb of document.querySelectorAll('[data-model-picker-power-slider] [class^="VisualThumbRail-"] > [class^="ThumbScale-"]')) {
+      if (sliders.has(thumb)) continue;
+      const root = thumb.closest('[data-fast-mode]');
+      const range = root?.querySelector('[class^="Track-"] > [class^="Range-"]');
+      if (!range) continue;
+      const sliderInput = root.querySelector('[role="slider"], [class^="ThumbInput-"]');
+      const tickRail = root.querySelector('[class^="TickRail-"]');
+      const clip = document.createElement('span');
+      const surface = document.createElement('span');
+      const particlesA = document.createElement('span');
+      const particlesB = document.createElement('span');
+      clip.className = 'cpt-power-clip';
+      surface.className = 'cpt-power-surface';
+      particlesA.className = 'cpt-power-particles cpt-power-particles-a';
+      particlesB.className = 'cpt-power-particles cpt-power-particles-b';
+      clip.setAttribute('aria-hidden', 'true');
+      surface.append(particlesA, particlesB);
+      clip.append(surface);
+
+      const halo = document.createElement('div');
+      const haloMask = document.createElement('span');
+      const haloClip = document.createElement('span');
+      const haloSurface = document.createElement('span');
+      halo.className = 'cpt-power-halo';
+      haloMask.className = 'cpt-power-halo-mask';
+      haloClip.className = 'cpt-power-clip';
+      haloSurface.className = 'cpt-power-surface';
+      halo.setAttribute('aria-hidden', 'true');
+      haloClip.append(haloSurface);
+      haloMask.append(haloClip);
+      halo.append(haloMask);
+
+      root.setAttribute('data-cpt-power-slider', '');
+      range.after(clip);
+      root.prepend(halo);
+
+      const animA = typeof particlesA.animate === 'function'
+        ? particlesA.animate(
+            [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(-144px,0,0)' }],
+            { duration: 5400, iterations: Infinity, easing: 'linear' }
+          )
+        : null;
+      const animB = typeof particlesB.animate === 'function'
+        ? particlesB.animate(
+            [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(-196px,0,0)' }],
+            { duration: 4600, iterations: Infinity, easing: 'linear' }
+          )
+        : null;
+
+      // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
+      let lastEdge = '';
+      const syncEdge = () => {
+        const edge = thumb.style.left;
+        if (!edge || edge === lastEdge) return;
+        lastEdge = edge;
+        const clipTx = 'translate3d(calc(' + edge + ' - 100%),0,0)';
+        const surfaceTx = 'translate3d(calc(100% - ' + edge + '),0,0)';
+        clip.style.transform = clipTx;
+        surface.style.transform = surfaceTx;
+        haloClip.style.transform = clipTx;
+        haloSurface.style.transform = surfaceTx;
+      };
+
+      const reduceMedia = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+      let lastSig = '';
+      const syncState = () => {
+        const disabled = root.hasAttribute('data-disabled') || root.getAttribute('data-locked') === 'true';
+        const fast = root.getAttribute('data-fast-mode') === 'true';
+        const highlighted = root.getAttribute('data-highlighted') === 'true';
+        const reduced = root.getAttribute('data-reduced-motion') === 'true' || Boolean(reduceMedia?.matches);
+        const rawRatio = readSliderRatio(root, sliderInput);
+        const ratio = highlighted ? 1 : rawRatio;
+        const sig = [disabled, fast, highlighted, reduced, ratio.toFixed(3)].join('|');
+        if (sig === lastSig) return;
+        lastSig = sig;
+        const stops = sampleRamp(fast ? sliderRamps.fast : sliderRamps.normal, ratio);
+        for (let i = 0; i < 4; ++i) root.style.setProperty('--cpt-power-c' + i, stops[i]);
+        const p1 = Math.min(1, 0.42 + ratio * 0.56 + (fast ? 0.14 : 0));
+        const p2 = Math.min(1, 0.20 + ratio * 0.76 + (fast ? 0.18 : 0));
+        const haloAlpha = fast
+          ? 0.38 + ratio * 0.44
+          : highlighted ? 0.52 : Math.max(0, (ratio - 0.15) * 0.42);
+        root.style.setProperty('--cpt-power-p1-opacity', p1.toFixed(2));
+        root.style.setProperty('--cpt-power-p2-opacity', p2.toFixed(2));
+        root.style.setProperty('--cpt-power-halo-opacity', haloAlpha.toFixed(2));
+        const rate = (0.35 + Math.pow(ratio, 1.35) * 2.15 + (highlighted ? 0.35 : 0)) * (fast ? 1.65 : 1);
+        for (const anim of [animA, animB]) {
+          if (!anim) continue;
+          if (disabled || reduced) {
+            if (anim.playState === 'running') anim.pause();
+          } else {
+            if (typeof anim.updatePlaybackRate === 'function') anim.updatePlaybackRate(rate);
+            else anim.playbackRate = rate;
+            if (anim.playState !== 'running') anim.play();
+          }
+        }
+      };
+
+      syncEdge();
+      syncState();
+      const thumbObserver = new MutationObserver(syncEdge);
+      thumbObserver.observe(thumb, { attributes: true, attributeFilter: ['style'] });
+      const stateObserver = new MutationObserver(syncState);
+      stateObserver.observe(root, { attributes: true, attributeFilter: ['data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion'] });
+      if (sliderInput) stateObserver.observe(sliderInput, { attributes: true, attributeFilter: ['aria-valuenow', 'aria-valuemax'] });
+      else if (tickRail) stateObserver.observe(tickRail, { subtree: true, attributes: true, attributeFilter: ['data-selected'] });
+      reduceMedia?.addEventListener?.('change', syncState);
+
+      sliders.set(thumb, () => {
+        thumbObserver.disconnect();
+        stateObserver.disconnect();
+        reduceMedia?.removeEventListener?.('change', syncState);
+        animA?.cancel();
+        animB?.cancel();
+        clip.remove();
+        halo.remove();
+        root.removeAttribute('data-cpt-power-slider');
+        for (const prop of ['--cpt-power-c0','--cpt-power-c1','--cpt-power-c2','--cpt-power-c3',
+          '--cpt-power-p1-opacity','--cpt-power-p2-opacity','--cpt-power-halo-opacity']) {
+          root.style.removeProperty(prop);
+        }
+      });
+    }
+  }
   function sync() {
     if (!attached) return;
+    syncSliders();
     const wanted = new Map();
     const rows = [...document.querySelectorAll(workingRow)];
     // Codex uses role=status on the working spinner. Other row indicators use role=img or plain text.
@@ -104,8 +308,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       for (const row of running) wanted.set(row,'sidebar');
       if (force.sidebar && !running.length && rows.length) wanted.set(rows.find(r => r.getAttribute('data-app-action-sidebar-thread-active') === 'true') || rows[0],'sidebar');
     }
-    for (const kind of ['composer','sidebar']) {
-      if (settings[kind] && sample(kind).checkVisibility() && view.host.isConnected && !view.querySelector('#settings').hidden) wanted.set(sample(kind),kind);
+    if (view.host.isConnected && !view.querySelector('#settings').hidden) {
+      for (const kind of ['composer','sidebar']) {
+        if (settings[kind] && sample(kind).checkVisibility()) wanted.set(sample(kind),kind);
+      }
     }
     for (const [target, entry] of decorations) if (!wanted.has(target) || entry.layer.parentNode !== target) remove(target, entry);
     if (!wanted.size) return;
@@ -153,6 +359,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       preview.textContent = force[kind] ? '停止预览' : '在工作区预览';
       preview.setAttribute('aria-pressed', force[kind]);
     }
+    const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
+    if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
     sync();
   }
@@ -160,7 +368,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function save(prop, value) {
     if (storageAvailable) load();
     settings[prop] = value;
-    if (value === false) force[prop] = false;
+    if (value === false && Object.hasOwn(force, prop)) force[prop] = false;
     try { localStorage.setItem(key,JSON.stringify(settings)); }
     catch { storageAvailable = false; view.querySelector('#settings-status').textContent = '当前窗口无法保存设置，已临时应用。'; }
     paint();
@@ -189,15 +397,21 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       group.querySelector('.palettes').append(button);
     }
   }
+  const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
+  if (powerSliderSwitch) powerSliderSwitch.onchange = e => save('powerSlider', e.target.checked);
   view.querySelector('#sidebar-style').onchange = e => save('sidebarStyle',e.target.value);
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
   function dispose() {
     window.removeEventListener('storage',storage);
+    releaseWebglGuard();
     for (const [target, entry] of decorations) remove(target,entry);
+    for (const cleanup of sliders.values()) cleanup();
+    sliders.clear();
     rootStyle.remove();
     probe.remove();
   }
   function attach() {
+    syncPowerSliderGuard();
     document.head.append(rootStyle);
     document.body.append(probe);
     try { paint(); } catch (err) { dispose(); throw err; }

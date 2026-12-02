@@ -81,6 +81,8 @@ test('createSidebarMounter scans once and omits duplicate currentReport when hom
   assert.equal(buildCount, 1);
   assert.equal(capturedPayload.report.tag, 1);
   assert.equal('currentReport' in capturedPayload, false);
+  assert.equal(typeof capturedPayload.build?.version, 'string');
+  assert.match(capturedPayload.build?.commit ?? '', /^[a-f0-9]{4,40}(?:-dirty)?$/i);
 });
 
 

@@ -1,6 +1,35 @@
+import { execFile } from 'node:child_process';
 import { createHash, verify } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+export async function readGitCommit(source) {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--short', 'HEAD'], { cwd: source, timeout: 2000 });
+    const hash = stdout.trim();
+    if (!/^[a-f0-9]{4,40}$/i.test(hash)) return null;
+    try {
+      const status = await execFileAsync('git', ['status', '--porcelain'], { cwd: source, timeout: 2000 });
+      return status.stdout.trim() ? hash + '-dirty' : hash;
+    } catch {
+      return hash;
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function readBuildInfo(baseDir) {
+  const pkg = JSON.parse(await readFile(path.join(baseDir, 'package.json'), 'utf8'));
+  try {
+    const info = JSON.parse(await readFile(path.join(baseDir, 'desktop/build-info.json'), 'utf8'));
+    if (typeof info?.commit === 'string' && info.commit) return { version: pkg.version, commit: info.commit };
+  } catch {}
+  return { version: pkg.version, commit: await readGitCommit(baseDir) };
+}
 
 export const maxBytes = 16 * 1024 * 1024;
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -24,7 +53,8 @@ export function verifyRelease(envelope, key, nodeVersion = process.versions.node
   return release;
 }
 export async function pack(source) {
-  const files = { 'package.json': await readFile(path.join(source, 'package.json'), 'utf8') };
+  const pkgRaw = await readFile(path.join(source, 'package.json'), 'utf8');
+  const files = { 'package.json': pkgRaw };
   async function walk(dir) {
     for (const item of await readdir(path.join(source, dir), { withFileTypes: true })) {
       const name = dir + '/' + item.name;
@@ -34,6 +64,8 @@ export async function pack(source) {
     }
   }
   await walk('desktop');
+  const commit = await readGitCommit(source);
+  if (commit) files['desktop/build-info.json'] = JSON.stringify({ version: JSON.parse(pkgRaw).version, commit });
   return Buffer.from(JSON.stringify(files));
 }
 export async function stage(root, bytes, release) {

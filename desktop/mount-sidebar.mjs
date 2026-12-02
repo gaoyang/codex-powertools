@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
+import { readBuildInfo } from './release-format.mjs';
 import { runOnCodexPages } from './cdp.mjs';
 import { installSidebar } from './renderer.mjs';
 import { installRecords } from './requests-quota.mjs';
@@ -40,8 +42,12 @@ export function probeSidebar(expected) {
 }
 
 export async function createSidebarMounter(values = {}) {
-  const [template, beamCss] = await Promise.all(['./overview.html','./vendor/agy/sidebar-beam.css']
-    .map(file => readFile(new URL(file,import.meta.url),'utf8')));
+  const [template, beamCss, powerSliderCss, buildInfo] = await Promise.all([
+    readFile(new URL('./overview.html', import.meta.url), 'utf8'),
+    readFile(new URL('./vendor/agy/sidebar-beam.css', import.meta.url), 'utf8'),
+    readFile(new URL('./power-slider.css', import.meta.url), 'utf8'),
+    values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
+  ]);
   const instance = randomUUID();
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod];
   const runPages = values.runOnPages ?? runOnCodexPages;
@@ -96,9 +102,11 @@ export async function createSidebarMounter(values = {}) {
       instance,
       template,
       beamCss,
+      powerSliderCss,
       report,
       ...(currentReport !== report ? { currentReport } : {}),
       updates: values.updates?.snapshot(),
+      build: buildInfo,
       offline: values.offline
     };
     const results = await runPages(port, installSidebar, payload, helpers);
