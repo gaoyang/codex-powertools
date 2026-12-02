@@ -94,6 +94,12 @@ export async function launchCodexWithCdp(appPath = DEFAULT_APP_PATH, port = DEFA
   ]);
 }
 
+export function pruneTrackedPids(state, processes) {
+  const active = new Set(processes.map(proc => proc.pid));
+  for (const pid of state.ignoredPids) if (!active.has(pid)) state.ignoredPids.delete(pid);
+  for (const pid of state.handledPids) if (!active.has(pid)) state.handledPids.delete(pid);
+}
+
 export async function relaunchCodexProcess(pid, appPath = DEFAULT_APP_PATH, port = DEFAULT_CDP_PORT) {
   try {
     process.kill(pid, 'SIGTERM');
@@ -106,6 +112,7 @@ export async function relaunchCodexProcess(pid, appPath = DEFAULT_APP_PATH, port
     await delay(150);
   }
   if (isProcessAlive(pid)) return false;
+  await delay(200);
   await launchCodexWithCdp(appPath, port);
   return true;
 }
@@ -118,7 +125,7 @@ export async function runDaemon(options = {}) {
   if (process.platform !== 'darwin') {
     throw Error('无感后台守护模式目前仅支持 macOS。');
   }
-  const appPath = options.app ?? DEFAULT_APP_PATH;
+  const appPath = options.app ? path.resolve(options.app) : DEFAULT_APP_PATH;
   const cdpPort = options.port ?? DEFAULT_CDP_PORT;
   if (!/^\d+$/.test(String(cdpPort)) || Number(cdpPort) < 0 || Number(cdpPort) > 65535) {
     throw Error('--port 必须是 0 到 65535 之间的整数（0 表示自动分配随机空闲端口）。');
@@ -157,6 +164,7 @@ export async function runDaemon(options = {}) {
       let interval = 1000;
       try {
         const processes = await listCodexProcesses(appPath);
+        pruneTrackedPids(state, processes);
         const decision = decideDaemonAction(processes, state, { now: Date.now() });
 
         if (decision.action === 'idle') {

@@ -269,6 +269,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const quotaOption = $('#period option[value="quotaWeek"]');
   const dateTrigger = $('.date-trigger');
   const datePicker = $('#date-picker');
+  const closeDatePicker = () => { if (datePicker.matches(':popover-open')) datePicker.hidePopover(); };
   const dateMonth = $('#date-month');
   const dateYear = $('#date-year');
   const dateDays = $('.date-days');
@@ -361,7 +362,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       return;
     }
     customRange = [rangeStart, day].sort();
-    datePicker.hidePopover();
+    closeDatePicker();
     render();
   };
   dateDays.onkeydown = event => {
@@ -384,7 +385,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const custom = period === 'custom';
     dateTrigger.hidden = !custom;
     $('#dates').hidden = custom;
-    if (!custom) datePicker.hidePopover();
+    if (!custom) closeDatePicker();
     let dateRange = custom ? customRange : null;
     if (period === 'last30') {
       const endDay = new Date(generatedAt);
@@ -552,7 +553,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   function selectTab(next) {
     if (tab !== next) host.scrollTop = 0;
     hideHeatTip();
-    if (next !== 'overview') datePicker.hidePopover();
+    if (next !== 'overview') closeDatePicker();
     tab = next;
     selectViewButton(tab);
     for (const button of view.querySelectorAll('[data-tab]')) {
@@ -583,7 +584,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   }
   function close() {
     hideHeatTip();
-    datePicker.hidePopover();
+    closeDatePicker();
     host.remove();
     appearance.sync();
     entry.removeAttribute('aria-current');

@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildLaunchAgentPlist, resolveStableNodePath } from '../desktop/agent.mjs';
 import { readActivePort, readActivePorts, resolveCodexEndpoint } from '../desktop/cdp.mjs';
-import { decideDaemonAction, findCodexProcesses, parseEtimeSeconds } from '../desktop/daemon.mjs';
+import { decideDaemonAction, findCodexProcesses, parseEtimeSeconds, pruneTrackedPids } from '../desktop/daemon.mjs';
 
 test('parseEtimeSeconds handles mm:ss, hh:mm:ss and dd-hh:mm:ss formats', () => {
   assert.equal(parseEtimeSeconds('00:05'), 5);
@@ -181,4 +181,14 @@ test('resolveStableNodePath prefers Homebrew symlink and unwraps ephemeral multi
     await resolveStableNodePath('/Users/demo/.nvm/versions/node/v22.15.0/bin/node', { realpathImpl }),
     '/Users/demo/.nvm/versions/node/v22.15.0/bin/node'
   );
+});
+
+test('pruneTrackedPids drops exited PIDs while keeping active ones', () => {
+  const state = {
+    ignoredPids: new Set([101, 202]),
+    handledPids: new Set([202, 303])
+  };
+  pruneTrackedPids(state, [{ pid: 202 }]);
+  assert.deepEqual([...state.ignoredPids], [202]);
+  assert.deepEqual([...state.handledPids], [202]);
 });

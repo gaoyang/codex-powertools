@@ -25,7 +25,7 @@ function watchSidebar(values) {
   const reportWatchError = err => console.error('无法监听 Powertools 源码：' + err.message);
   try {
     watch(new URL('./', import.meta.url), { ...options, recursive: true }, (event, file) => {
-      if (!file || (/\.(mjs|html|css)$/.test(file) && !/^(preview(?:-responses)?|composer-border)\.mjs$/.test(file))) scheduleReload();
+      if (!file || (/\.(mjs|html|css)$/.test(file) && !/^(preview(?:-responses)?|agent|daemon)\.mjs$/.test(file))) scheduleReload();
     }).on('error', reportWatchError);
     worker = start();
   } catch (err) {

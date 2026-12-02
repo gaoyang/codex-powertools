@@ -12,7 +12,6 @@
     "desktop:preview": "node desktop/preview.mjs",
     "desktop": "node desktop/sidebar.mjs --watch",
     "sidebar": "node desktop/sidebar.mjs",
-    "border": "node desktop/composer-border.mjs",
     "test": "node --test"
   }
 }
