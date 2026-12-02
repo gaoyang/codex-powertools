@@ -24,11 +24,17 @@ export function createUpdates({ root, store, version, restart, download = get, n
   let candidate = initial.available && newer(initial.available.version, version) ? initial.available : undefined;
   let busy = false;
   let message = initial.notice || (initial.staged ? '更新已就绪' : candidate ? '有新版本可用' : '');
+  let messageKey = initial.notice ? undefined : (initial.staged ? 'ready' : candidate ? 'available' : undefined);
   let pid;
   let nextCheck = Math.max(now() + 30000, (store.read().lastCheck || 0) + day);
 
+  function setStatus(text, key) {
+    message = text;
+    messageKey = key;
+  }
+
   async function check() {
-    message = '正在检查更新…';
+    setStatus('正在检查更新…', 'checking');
     const bytes = await download(upstream + '/latest/download/release.json', 65536, true);
     candidate = undefined;
     if (bytes) {
@@ -46,16 +52,18 @@ export function createUpdates({ root, store, version, restart, download = get, n
     }
     store.save({ lastCheck: now(), available: candidate ?? null });
     nextCheck = now() + day;
-    message = candidate ? '有新版本可用' : (bytes ? '已是最新版本' : '暂无公开更新');
+    if (candidate) setStatus('有新版本可用', 'available');
+    else if (bytes) setStatus('已是最新版本', 'upToDate');
+    else setStatus('暂无公开更新', 'noReleases');
     if (candidate && !store.read().deferred && store.read().auto !== false && store.read().staged?.version !== candidate.version) await fetchPackage();
   }
   async function fetchPackage() {
     const release = candidate;
-    message = '正在下载并校验…';
+    setStatus('正在下载并校验…', 'downloading');
     const bytes = await download(upstream + '/download/v' + release.version + '/powertools.json', Math.min(maxBytes, release.bytes));
     const active = await stage(root, bytes, release);
     store.save({ staged: { ...release, active }, deferred: false });
-    message = '更新已就绪';
+    setStatus('更新已就绪', 'ready');
   }
   function apply(restartPid = null) {
     const { staged, active } = store.read();
@@ -67,7 +75,9 @@ export function createUpdates({ root, store, version, restart, download = get, n
     const s = store.read();
     const release = !s.deferred && candidate && (!s.staged || newer(candidate.version, s.staged.version)) ? candidate : s.staged;
     const ready = release && release === s.staged;
+    const activeKey = s.previous ? 'validating' : messageKey;
     return { version, auto: s.auto !== false, busy, message: s.previous ? '等待新版挂载验证' : message,
+      ...(activeKey ? { messageKey: activeKey } : {}),
       target: release?.version, notes: release?.notes, size: release?.bytes, activation: release?.activation,
       ready: Boolean(ready), deferred: Boolean(s.deferred), trial: Boolean(s.previous) };
   }
@@ -85,12 +95,12 @@ export function createUpdates({ root, store, version, restart, download = get, n
         if (command === 'apply' && s.ready && s.activation === 'reload') apply();
         if (command === 'defer' && s.ready && s.activation === 'restart') {
           store.save({ deferred: true });
-          message = '退出 Codex 后将应用更新';
+          setStatus('退出 Codex 后将应用更新', 'deferred');
         }
         if (command === 'restart' && s.ready && s.activation === 'restart' && pid) apply(pid);
       }
     } catch (error) {
-      message = error.message;
+      setStatus(error.message, undefined);
       console.error('软件更新：' + message);
       nextCheck = now() + 3600000;
     } finally { busy = false; }
@@ -102,5 +112,5 @@ export function createUpdates({ root, store, version, restart, download = get, n
     if (decision.action === 'idle' && state.deferred && state.staged) apply();
     else if (now() >= nextCheck) void action('check');
   }
-  return { snapshot, action, tick, applied() { message = '更新已应用'; } };
+  return { snapshot, action, tick, applied() { setStatus('更新已应用', 'applied'); } };
 }

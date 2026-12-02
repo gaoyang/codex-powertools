@@ -247,24 +247,14 @@ button:disabled {cursor:default}
 .setting-head,.option {justify-content:space-between}
 .setting-head:last-child {border-bottom:0}
 .setting-head small {display:block;margin-top:3px}
+.setting-head select {flex:none}
 .setting-body {padding:0 18px}
 .setting-body .option {border-bottom:0;padding:13px 0}
 .setting-body .option:not([hidden]) ~ .option:not([hidden]) {border-top:1px solid var(--line)}
 .option-copy {min-width:0;display:flex;flex-direction:column;gap:2px}
 .option-copy label {font-weight:480}
 .option-copy small {font-size:12px;line-height:1.4}
-.update-version-row {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:12px}
-.version-toggle {
-  display:inline-flex;align-items:center;padding:1px 7px;border:1px solid var(--line);border-radius:6px;
-  background:var(--base);color:var(--text);
-  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,monospace;font-size:11.5px;line-height:1.5;
-  transition:background-color .12s ease,border-color .12s ease,color .12s ease
-}
-.version-toggle:hover {background:var(--raised);border-color:color-mix(in srgb,var(--text) 20%,var(--base))}
-.version-toggle[data-mode="commit"] {
-  color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--base));
-  border-color:color-mix(in srgb,var(--blue) 30%,var(--base))
-}
+#update-version {user-select:none}
 .update-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none}
 #update-message {font-size:13px;color:var(--text)}
 #settings-status {display:block;margin-top:10px;font-size:12px}
@@ -322,91 +312,101 @@ input[type=search]:focus-visible {outline:0}
 </style>
 <main aria-label="Codex Powertools">
   <header><div class="brand"><span class="brand-icon"></span><h1 tabindex="-1">Codex Powertools</h1></div>
-    <nav class="segmented" aria-label="看板视图"><button data-tab="overview">概览</button><button data-tab="requests">请求</button><button data-tab="quota">额度</button><button data-tab="settings">设置</button></nav>
+    <nav class="segmented" aria-label="看板视图" data-i18n-aria="nav.aria"><button data-tab="overview" data-i18n="nav.overview">概览</button><button data-tab="requests" data-i18n="nav.requests">请求</button><button data-tab="quota" data-i18n="nav.quota">额度</button><button data-tab="settings" data-i18n="nav.settings">设置</button></nav>
   </header>
   <section id="overview">
     <div class="filters">
-      <div class="usage-modes segmented" role="group" aria-label="用量统计范围">
+      <div class="usage-modes segmented" role="group" aria-label="用量统计范围" data-i18n-aria="overview.usageScopeAria">
         <button type="button" data-usage="current" aria-controls="usage-report">当前在线用量</button>
-        <button type="button" data-usage="total" aria-controls="usage-report">本机总用量</button>
+        <button type="button" data-usage="total" aria-controls="usage-report" data-i18n="overview.usageTotal">本机总用量</button>
       </div>
-      <select id="period" aria-label="统计时段"><option value="quotaWeek" hidden>本轮周额度</option><option value="today">今天</option><option value="rolling">近 24 小时</option><option value="week" selected>本周</option><option value="month">本月</option><option value="last30">近 30 天</option><option value="custom">自定义</option></select>
+      <select id="period" aria-label="统计时段" data-i18n-aria="overview.periodAria"><option value="quotaWeek" hidden data-i18n="overview.period.quotaWeek">本轮周额度</option><option value="today" data-i18n="overview.period.today">今天</option><option value="rolling" data-i18n="overview.period.rolling">近 24 小时</option><option value="week" selected data-i18n="overview.period.week">本周</option><option value="month" data-i18n="overview.period.month">本月</option><option value="last30" data-i18n="overview.period.last30">近 30 天</option><option value="custom" data-i18n="overview.period.custom">自定义</option></select>
       <small id="dates"></small>
       <button type="button" class="date-trigger" popovertarget="date-picker" aria-haspopup="dialog" aria-expanded="false" hidden><span></span></button>
-      <div id="date-picker" class="date-picker" popover role="dialog" aria-label="自定义统计日期">
+      <div id="date-picker" class="date-picker" popover role="dialog" aria-label="自定义统计日期" data-i18n-aria="overview.datePickerAria">
         <div class="date-picker-nav">
-          <button type="button" data-month-step="-1" aria-label="上个月"></button>
-          <select id="date-month" aria-label="月份"></select>
-          <input id="date-year" type="number" min="1" max="9999" aria-label="年份">
-          <button type="button" data-month-step="1" aria-label="下个月"></button>
+          <button type="button" data-month-step="-1" aria-label="上个月" data-i18n-aria="overview.prevMonth"></button>
+          <select id="date-month" aria-label="月份" data-i18n-aria="overview.monthAria"></select>
+          <input id="date-year" type="number" min="1" max="9999" aria-label="年份" data-i18n-aria="overview.yearAria">
+          <button type="button" data-month-step="1" aria-label="下个月" data-i18n-aria="overview.nextMonth"></button>
         </div>
         <div class="date-weekdays" aria-hidden="true"><small>一</small><small>二</small><small>三</small><small>四</small><small>五</small><small>六</small><small>日</small></div>
-        <div class="date-days" role="group" aria-label="选择日期"></div>
+        <div class="date-days" role="group" aria-label="选择日期" data-i18n-aria="overview.selectDateAria"></div>
         <output></output>
       </div>
     </div>
-    <section id="usage-report" aria-label="用量统计">
+    <section id="usage-report" aria-label="用量统计" data-i18n-aria="overview.usageReportAria">
     <div class="grid"></div>
     <article>
       <div class="sectionhead heat-heading">
-        <h2>Token 用量热力图</h2>
+        <h2 data-i18n="overview.heatmapTitle">Token 用量热力图</h2>
         <div class="activity-detail">
           <small id="granularity"></small>
-          <div class="scale" aria-label="活动强度色阶"></div>
+          <div class="scale" aria-label="活动强度色阶" data-i18n-aria="overview.scaleAria"></div>
         </div>
       </div>
       <div class="activity">
         <div class="heat-tip" role="tooltip" hidden></div>
         <div class="heat-scroll">
           <div class="heat-layout">
-            <div class="calendar" role="group" aria-label="分时活动"></div>
+            <div class="calendar" role="group" aria-label="分时活动" data-i18n-aria="overview.calendarAria"></div>
             <div class="heat-axis"></div>
           </div>
         </div>
       </div>
     </article>
     <div class="breakdown">
-      <article id="models"><div class="sectionhead"><h2>模型用量分布</h2><small>按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small>Tokens</small></div></div><div class="items"></div></div></article>
-      <article id="quota-snapshot"><div class="sectionhead"><h2>额度快照</h2><small class="sample-time"></small></div><div class="items"></div></article>
+      <article id="models"><div class="sectionhead"><h2 data-i18n="overview.modelsTitle">模型用量分布</h2><small data-i18n="overview.sortedByTokens">按 Tokens 排序</small></div><div class="model-content"><div id="model-ring" aria-hidden="true"><div><strong></strong><small data-i18n="overview.tokensLabel">Tokens</small></div></div><div class="items"></div></div></article>
+      <article id="quota-snapshot"><div class="sectionhead"><h2 data-i18n="overview.quotaSnapshotTitle">额度快照</h2><small class="sample-time"></small></div><div class="items"></div></article>
     </div>
-    <article id="project-usage"><div class="sectionhead"><h2>项目用量</h2><small>按 Tokens 排序</small></div><ul class="project-legend" aria-label="模型配色" hidden></ul><div class="items"></div></article>
-    <article id="model-stats"><div class="sectionhead"><h2>模型数据</h2></div><div class="table-wrap"><table><thead><tr><th>模型</th><th class="numeric">请求次数</th><th class="numeric">输入</th><th class="numeric">缓存命中</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div></article>
+    <article id="project-usage"><div class="sectionhead"><h2 data-i18n="overview.projectsTitle">项目用量</h2><small data-i18n="overview.sortedByTokens">按 Tokens 排序</small></div><ul class="project-legend" aria-label="模型配色" data-i18n-aria="overview.projectLegendAria" hidden></ul><div class="items"></div></article>
+    <article id="model-stats"><div class="sectionhead"><h2 data-i18n="overview.modelStatsTitle">模型数据</h2></div><div class="table-wrap"><table><thead><tr><th data-i18n="table.model">模型</th><th class="numeric" data-i18n="table.requests">请求次数</th><th class="numeric" data-i18n="table.input">输入</th><th class="numeric" data-i18n="table.cacheHit">缓存命中</th><th class="numeric" data-i18n="table.output">输出</th><th class="numeric" data-i18n="table.totalTokens">总 Tokens</th></tr></thead><tbody></tbody></table></div></article>
     </section>
   </section>
-  <section id="requests" aria-label="请求记录" hidden>
+  <section id="requests" aria-label="请求记录" data-i18n-aria="requests.sectionAria" hidden>
     <div class="toolbar">
-      <label class="search"><input id="query" type="search" placeholder="搜索请求、会话或模型" aria-label="搜索请求"></label>
-      <select id="request-model" aria-label="筛选模型"></select><select id="request-thread" aria-label="筛选会话"></select>
-      <select id="request-result" aria-label="筛选缓存状态"><option value="">全部记录</option><option value="drop">缓存骤降</option></select>
+      <label class="search"><input id="query" type="search" placeholder="搜索请求、会话或模型" aria-label="搜索请求" data-i18n-placeholder="requests.searchPlaceholder" data-i18n-aria="requests.searchAria"></label>
+      <select id="request-model" aria-label="筛选模型" data-i18n-aria="requests.filterModelAria"></select><select id="request-thread" aria-label="筛选会话" data-i18n-aria="requests.filterThreadAria"></select>
+      <select id="request-result" aria-label="筛选缓存状态" data-i18n-aria="requests.filterCacheAria"><option value="" data-i18n="requests.allRecords">全部记录</option><option value="drop" data-i18n="requests.cacheDrop">缓存骤降</option></select>
     </div>
-    <article><div class="table-wrap"><table><thead><tr><th>时间</th><th>模型 / 会话</th><th class="numeric">输入</th><th class="numeric">缓存读取</th><th class="numeric">命中率</th><th class="numeric">输出</th><th class="numeric">总 Tokens</th></tr></thead><tbody></tbody></table></div>
+    <article><div class="table-wrap"><table><thead><tr><th data-i18n="table.time">时间</th><th data-i18n="table.modelThread">模型 / 会话</th><th class="numeric" data-i18n="table.input">输入</th><th class="numeric" data-i18n="table.cacheRead">缓存读取</th><th class="numeric" data-i18n="table.hitRate">命中率</th><th class="numeric" data-i18n="table.output">输出</th><th class="numeric" data-i18n="table.totalTokens">总 Tokens</th></tr></thead><tbody></tbody></table></div>
       <div class="empty" hidden></div>
-      <div class="pager"><output aria-live="polite"></output><button id="prev">上一页</button><button id="next">下一页</button></div>
+      <div class="pager"><output aria-live="polite"></output><button id="prev" data-i18n="requests.prevPage">上一页</button><button id="next" data-i18n="requests.nextPage">下一页</button></div>
     </article>
   </section>
-  <section id="quota" aria-label="额度快照" hidden><div class="items"></div></section>
-  <section id="settings" aria-label="设置" hidden>
+  <section id="quota" aria-label="额度快照" data-i18n-aria="quota.sectionAria" hidden><div class="items"></div></section>
+  <section id="settings" aria-label="设置" data-i18n-aria="settings.sectionAria" hidden>
+    <article class="setting" id="language-options">
+      <div class="setting-head">
+        <div><h2 data-i18n="settings.language.title">界面语言</h2><small data-i18n="settings.language.desc">默认跟随 Codex 语言，也可以手动指定显示语言。</small></div>
+        <select id="language-preference" aria-label="选择界面语言" data-i18n-aria="settings.language.aria">
+          <option value="auto" data-i18n="settings.language.auto">跟随 Codex</option>
+          <option value="zh-CN" data-i18n="settings.language.zhCN">简体中文</option>
+          <option value="en" data-i18n="settings.language.en">English</option>
+        </select>
+      </div>
+    </article>
     <article class="setting" id="composer-options">
-      <div class="setting-head"><div><h2>输入框流光</h2><small>Codex 工作时，让一束光沿输入框边缘流动。</small></div><input class="switch" type="checkbox" role="switch" aria-label="输入框流光"></div>
-      <fieldset aria-label="输入框流光选项">
-        <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="输入框流光配色"></div></div>
-        <div class="custom-colors option" hidden><span>自定义色板</span></div>
-        <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="输入框流光速度"><output></output></span></label>
-        <div class="preview-row"><div id="composer-sample" class="sample">给 Codex 发送消息…</div><button class="try" type="button"></button></div>
+      <div class="setting-head"><div><h2 data-i18n="settings.composer.title">输入框流光</h2><small data-i18n="settings.composer.desc">Codex 工作时，让一束光沿输入框边缘流动。</small></div><input class="switch" type="checkbox" role="switch" aria-label="输入框流光" data-i18n-aria="settings.composer.title"></div>
+      <fieldset aria-label="输入框流光选项" data-i18n-aria="settings.composer.optionsAria">
+        <div class="option"><span data-i18n="settings.appearance.palette">流光配色</span><div class="palettes" role="group" aria-label="输入框流光配色" data-i18n-aria="settings.composer.palettesAria"></div></div>
+        <div class="custom-colors option" hidden><span data-i18n="settings.appearance.customColors">自定义色板</span></div>
+        <label class="option"><span data-i18n="settings.appearance.speed">流光速度</span><span class="speed"><input type="range" min="25" max="200" step="5" aria-label="输入框流光速度" data-i18n-aria="settings.composer.speedAria"><output></output></span></label>
+        <div class="preview-row"><div id="composer-sample" class="sample" data-i18n="settings.composer.sample">给 Codex 发送消息…</div><button class="try" type="button"></button></div>
       </fieldset>
     </article>
     <article class="setting" id="sidebar-options">
-      <div class="setting-head"><div><h2>侧栏会话流光</h2><small>为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话流光"></div>
-      <fieldset aria-label="侧栏会话流光选项">
-        <label class="option">流光样式<select id="sidebar-style"><option value="sweep">底部扫光</option><option value="pulse-inner">内发光脉冲</option><option value="pulse-outside">外光晕脉冲</option></select></label>
-        <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色"></div></div>
-        <div class="custom-colors option" hidden><span>自定义色板</span></div>
-        <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度"><output></output></span></label>
-        <div class="preview-row"><div id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title">优化侧栏会话流光与设置面板，这里是示例</span><span class="sample-thread-time">刚刚</span><span class="sample-thread-spinner" aria-hidden="true"></span></div><button class="try" type="button"></button></div>
+      <div class="setting-head"><div><h2 data-i18n="settings.sidebar.title">侧栏会话流光</h2><small data-i18n="settings.sidebar.desc">为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话流光" data-i18n-aria="settings.sidebar.title"></div>
+      <fieldset aria-label="侧栏会话流光选项" data-i18n-aria="settings.sidebar.optionsAria">
+        <label class="option"><span data-i18n="settings.sidebar.style">流光样式</span><select id="sidebar-style"><option value="sweep" data-i18n="settings.sidebar.styleSweep">底部扫光</option><option value="pulse-inner" data-i18n="settings.sidebar.stylePulseInner">内发光脉冲</option><option value="pulse-outside" data-i18n="settings.sidebar.stylePulseOutside">外光晕脉冲</option></select></label>
+        <div class="option"><span data-i18n="settings.appearance.palette">流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色" data-i18n-aria="settings.sidebar.palettesAria"></div></div>
+        <div class="custom-colors option" hidden><span data-i18n="settings.appearance.customColors">自定义色板</span></div>
+        <label class="option"><span data-i18n="settings.appearance.speed">流光速度</span><span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度" data-i18n-aria="settings.sidebar.speedAria"><output></output></span></label>
+        <div class="preview-row"><div id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title" data-i18n="settings.sidebar.sampleTitle">优化侧栏会话流光与设置面板，这里是示例</span><span class="sample-thread-time" data-i18n="settings.sidebar.sampleTime">刚刚</span><span class="sample-thread-spinner" aria-hidden="true"></span></div><button class="try" type="button"></button></div>
       </fieldset>
     </article>
     <article class="setting" id="power-slider-options">
-      <div class="setting-head"><div><h2>滑动块粒子动效</h2><small>为模型选择器的滑动块启用渐变光晕与粒子动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="滑动块粒子动效"></div>
+      <div class="setting-head"><div><h2 data-i18n="settings.powerSlider.title">滑动块粒子动效</h2><small data-i18n="settings.powerSlider.desc">为模型选择器的滑动块启用渐变光晕与粒子动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="滑动块粒子动效" data-i18n-aria="settings.powerSlider.title"></div>
       <div class="power-slider-preview">
         <div class="power-slider-demo">
           <div id="power-slider-sample" class="power-slider-shell" data-model-picker-power-slider>
@@ -421,36 +421,32 @@ input[type=search]:focus-visible {outline:0}
                 </span>
               </span>
               <span class="VisualThumbRail-sample" aria-hidden="true"><span class="ThumbScale-sample"></span></span>
-              <span class="ThumbInput-sample" role="slider" tabindex="0" aria-label="滑动块粒子动效示例" aria-valuemin="0" aria-valuemax="3" aria-valuenow="2" aria-valuetext="高"></span>
+              <span class="ThumbInput-sample" role="slider" tabindex="0" aria-label="滑动块粒子动效示例" data-i18n-aria="settings.powerSlider.sampleAria" aria-valuemin="0" aria-valuemax="3" aria-valuenow="2" aria-valuetext="高"></span>
             </span>
           </div>
-          <div class="power-slider-labels" role="group" aria-label="推理强度示例">
-            <button type="button" data-power-tier="0" aria-pressed="false">低</button>
-            <button type="button" data-power-tier="1" aria-pressed="false">中</button>
-            <button type="button" data-power-tier="2" aria-pressed="true">高</button>
-            <button type="button" data-power-tier="3" aria-pressed="false">超高</button>
+          <div class="power-slider-labels" role="group" aria-label="推理强度示例" data-i18n-aria="settings.powerSlider.effortAria">
+            <button type="button" data-power-tier="0" aria-pressed="false" data-i18n="settings.powerSlider.tier0">低</button>
+            <button type="button" data-power-tier="1" aria-pressed="false" data-i18n="settings.powerSlider.tier1">中</button>
+            <button type="button" data-power-tier="2" aria-pressed="true" data-i18n="settings.powerSlider.tier2">高</button>
+            <button type="button" data-power-tier="3" aria-pressed="false" data-i18n="settings.powerSlider.tier3">超高</button>
           </div>
         </div>
-        <button class="try" id="power-slider-fast" type="button" aria-pressed="false">极速模式</button>
+        <button class="try" id="power-slider-fast" type="button" aria-pressed="false" data-i18n="settings.powerSlider.fastMode">极速模式</button>
       </div>
     </article>
     <article class="setting" id="software-update" hidden>
       <div class="setting-head">
         <div>
-          <h2>软件更新</h2>
-          <small class="update-version-row">
-            <span>当前版本</span>
-            <button type="button" id="update-version" class="version-toggle" data-mode="version" title="点击切换版本号 / Git Commit"></button>
-            <span id="update-target" hidden></span>
-          </small>
+          <h2 data-i18n="settings.update.title">软件更新</h2>
+          <small><span data-i18n="settings.update.currentVersion">当前版本</span> <span id="update-version"></span><span id="update-target" hidden></span></small>
         </div>
-        <button type="button" class="btn" data-update="check">检查更新</button>
+        <button type="button" class="btn" data-update="check" data-i18n="settings.update.check">检查更新</button>
       </div>
       <div class="setting-body">
         <div class="option" id="update-auto-row">
           <div class="option-copy">
-            <label for="update-auto">自动下载更新</label>
-            <small>发现新版本后自动在后台下载并校验，应用前仍需确认。</small>
+            <label for="update-auto" data-i18n="settings.update.autoLabel">自动下载更新</label>
+            <small data-i18n="settings.update.autoDesc">发现新版本后自动在后台下载并校验，应用前仍需确认。</small>
           </div>
           <input id="update-auto" class="switch" type="checkbox" role="switch">
         </div>
@@ -460,10 +456,10 @@ input[type=search]:focus-visible {outline:0}
             <small id="update-notes" hidden></small>
           </div>
           <div class="update-actions">
-            <button type="button" class="btn btn-primary" data-update="download" hidden>下载更新</button>
-            <button type="button" class="btn btn-primary" data-update="apply" hidden>应用更新</button>
-            <button type="button" class="btn" data-update="defer" hidden>下次启动时应用</button>
-            <button type="button" class="btn btn-primary" data-update="restart" hidden>现在重启 Codex</button>
+            <button type="button" class="btn btn-primary" data-update="download" hidden data-i18n="settings.update.download">下载更新</button>
+            <button type="button" class="btn btn-primary" data-update="apply" hidden data-i18n="settings.update.apply">应用更新</button>
+            <button type="button" class="btn" data-update="defer" hidden data-i18n="settings.update.defer">下次启动时应用</button>
+            <button type="button" class="btn btn-primary" data-update="restart" hidden data-i18n="settings.update.restart">现在重启 Codex</button>
           </div>
         </div>
       </div>

@@ -12,6 +12,7 @@ import { installSidebar } from './renderer.mjs';
 import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
 import { installAppearance } from './appearance.mjs';
+import { MESSAGES, installI18n, readCodexLocale } from './i18n.mjs';
 import { mountComposerBeam } from './composer-beam.mjs';
 import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
 
@@ -37,6 +38,7 @@ export function probeSidebar(expected) {
   }
   const upToDate = existing.generatedAt === expected.generatedAt
     && existing.currentGeneratedAt === expected.currentGeneratedAt;
+  existing.syncLocale?.(expected.codexLocale);
   const action = existing.syncUpdates?.(expected.updates);
   return { mounted: true, visible: existing.visible(), upToDate, action };
 }
@@ -49,10 +51,11 @@ export async function createSidebarMounter(values = {}) {
     values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n];
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
+  const detectLocale = values.readCodexLocale ?? readCodexLocale;
   const nowFn = values.now ?? (() => new Date());
   const cache = values.cache === false ? undefined : new Map();
   const currentCache = values.cache === false ? undefined : new Map();
@@ -85,13 +88,16 @@ export async function createSidebarMounter(values = {}) {
   }
   async function mountOnce(port = values.port) {
     await ensureReports();
+    const codexLocale = (await detectLocale(currentHome))
+      ?? (path.resolve(currentHome) !== path.resolve(home) ? await detectLocale(home) : null);
     const key = `${report.generatedAt}|${currentReport.generatedAt}`;
     if (lastMountedKey === key) {
       const probe = await runPages(port, probeSidebar, {
         instance,
         generatedAt: report.generatedAt,
         currentGeneratedAt: currentReport.generatedAt,
-        updates: values.updates?.snapshot()
+        updates: values.updates?.snapshot(),
+        codexLocale
       });
       for (const result of probe) {
         if (result.action) void values.updates?.action(result.action.command, result.action.target);
@@ -103,6 +109,8 @@ export async function createSidebarMounter(values = {}) {
       template,
       beamCss,
       powerSliderCss,
+      messages: MESSAGES,
+      codexLocale,
       report,
       ...(currentReport !== report ? { currentReport } : {}),
       updates: values.updates?.snapshot(),

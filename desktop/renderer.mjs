@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -9,6 +9,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   let report = payload.report;
   let currentReport = payload.currentReport ?? report;
   if (previous?.instance === payload.instance) {
+    previous.syncLocale?.(payload.codexLocale);
     previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
     return { mounted: true, visible: previous.visible(), action };
@@ -16,9 +17,21 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const reopen = previous?.isOpen();
   const state = previous?.state?.();
 
+  const i18n = typeof installI18n === 'function'
+    ? installI18n(payload.messages, payload.codexLocale)
+    : {
+      locale: 'zh-CN', intlLocale: 'zh-CN', preference: 'auto',
+      t: k => k, translateUpdateMessage: info => info?.message || '',
+      applyDom() {}, sync: () => false, setHostLocale: () => false,
+      setPreference: () => ({ saved: true, changed: false }),
+      subscribe: () => () => {}, dispose() {}
+    };
+  const t = (k, params) => i18n.t(k, params);
+
   const name = 'Codex Powertools';
   const host = document.createElement('div');
   host.id = 'codex-powertools-report';
+  host.lang = i18n.locale;
   const view = host.attachShadow({ mode: 'open' });
   view.innerHTML = payload.template;
   const style = document.createElement('style');
@@ -108,38 +121,37 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   function renderVersion(info) {
     const version = info?.version || buildVersion;
     const commit = info?.commit || buildCommit;
-    const button = $('#update-version');
-    if (!button) return;
+    const label = $('#update-version');
+    if (!label) return;
     const showCommit = versionMode === 'commit' && Boolean(commit);
-    button.dataset.mode = showCommit ? 'commit' : 'version';
-    button.textContent = showCommit ? commit : (version ? 'v' + version : '—');
-    button.disabled = !commit;
-    button.title = commit
-      ? (showCommit ? '当前 Git Commit，点击切回版本号' : '当前版本号，点击切换为 Git Commit')
-      : '当前构建未包含 Git Commit 信息';
-    button.setAttribute('aria-label', showCommit ? '切换为大版本号' : '切换为 Git Commit Hash');
+    label.textContent = showCommit ? commit : (version ? 'v' + version : '—');
     const targetEl = $('#update-target');
     if (targetEl) {
       const hasTarget = Boolean(info?.target);
       targetEl.hidden = !hasTarget;
       targetEl.textContent = hasTarget
-        ? '→ v' + info.target + (info.size ? ' · ' + Math.ceil(info.size / 1024) + ' KB' : '')
+        ? ' → v' + info.target + (info.size ? ' · ' + Math.ceil(info.size / 1024) + ' KB' : '')
         : '';
     }
   }
-  const versionButton = $('#update-version');
-  if (versionButton) {
-    versionButton.onclick = event => {
-      event.stopPropagation();
+  const versionLabel = $('#update-version');
+  if (versionLabel) {
+    let clicks = 0, lastClick = 0;
+    versionLabel.onclick = () => {
       const commit = currentUpdate?.commit || buildCommit;
       if (!commit) return;
+      const now = Date.now();
+      clicks = now - lastClick <= 500 ? clicks + 1 : 1;
+      lastClick = now;
+      if (clicks < 3) return;
+      clicks = 0;
       versionMode = versionMode === 'commit' ? 'version' : 'commit';
       renderVersion(currentUpdate);
     };
   }
-  function syncUpdates(info) {
+  function syncUpdates(info, force = false) {
     const pending = pendingUpdate;
-    pendingUpdate = undefined;
+    if (!force) pendingUpdate = undefined;
     currentUpdate = info;
     if (!info) {
       if (buildVersion || buildCommit) {
@@ -151,23 +163,24 @@ export function installSidebar(payload, installRecords, installAppearance, mount
         if (autoRow) autoRow.hidden = true;
         const statusRow = $('#update-status-row');
         if (statusRow) statusRow.hidden = false;
-        $('#update-message').textContent = '本地开发模式运行中';
+        $('#update-message').textContent = t('settings.update.devMode');
         const notes = $('#update-notes');
         if (notes) { notes.hidden = true; notes.textContent = ''; }
       }
       return;
     }
     const signature = JSON.stringify(info);
-    if (!pending && signature === lastUpdate) return;
+    if (!force && !pending && signature === lastUpdate) return;
     lastUpdate = signature;
     $('#software-update').hidden = false;
     const autoRow = $('#update-auto-row');
     if (autoRow) autoRow.hidden = false;
     entry.toggleAttribute('data-update-ready', Boolean(info.target));
-    tip.textContent = info.target ? name + ' · 软件更新可用' : name;
+    tip.textContent = info.target ? t('entry.updateReady') : name;
     entry.setAttribute('aria-label', tip.textContent);
     renderVersion(info);
-    $('#update-message').textContent = info.message || '';
+    const translatedMessage = i18n.translateUpdateMessage(info);
+    $('#update-message').textContent = pendingUpdate ? t('settings.update.processing') : translatedMessage;
     const notesEl = $('#update-notes');
     if (notesEl) {
       notesEl.hidden = !info.notes;
@@ -185,27 +198,29 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const statusRow = $('#update-status-row');
     if (statusRow) {
       const hasAction = visible.download || visible.apply || visible.defer || visible.restart;
-      statusRow.hidden = !info.message && !info.notes && !hasAction;
+      statusRow.hidden = !translatedMessage && !info.notes && !hasAction && !pendingUpdate;
     }
     function queue(command) {
       pendingUpdate = { command, target: info.target };
       const row = $('#update-status-row');
       if (row) row.hidden = false;
-      $('#update-message').textContent = '正在处理…';
+      $('#update-message').textContent = t('settings.update.processing');
     }
     $('#software-update').onclick = event => {
       const command = event.target.closest('button')?.dataset.update;
-      if (!command || (command === 'restart' && !window.confirm('现在退出并重新打开 Codex？进行中的任务可能中断。'))) return;
+      if (!command || (command === 'restart' && !window.confirm(t('settings.update.restartConfirm')))) return;
       queue(command);
     };
     $('#update-auto').onchange = event => queue(event.target.checked ? 'auto' : 'ask');
-    return pending;
+    return force ? undefined : pending;
   }
   syncUpdates(payload.updates);
 
-  const formatTime = t => new Date(t).toLocaleString('zh-CN', { hour12: false });
+  const formatTime = tVal => new Date(tVal).toLocaleString(i18n.intlLocale, { hour12: false });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
   const localDate = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  const displayModel = m => (!m || m === '未知模型') ? t('common.unknownModel') : m;
+  const displayProject = p => (!p || p === '未知项目') ? t('common.unknownProject') : p;
   function add(parent, tag, text, cls) {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -275,9 +290,9 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   }
   const colors = ['var(--raised)', ...[20, 40, 60, 80, 100].map(p => 'color-mix(in srgb,var(--blue) '+p+'%,var(--raised))')];
   const scale = $('.scale');
-  add(scale, 'span', '少');
+  const scaleLess = add(scale, 'span', t('overview.scaleLess'));
   for (const color of colors) add(scale, 'i', '').style.backgroundColor = color;
-  add(scale, 'span', '多');
+  const scaleMore = add(scale, 'span', t('overview.scaleMore'));
 
   const layout = $('.heat-layout');
   const rows = 7;
@@ -331,18 +346,24 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     hideHeatTip();
     calendar.replaceChildren();
     axis.replaceChildren();
-    const [unitMs, label] = duration >= 86400000 ? [86400000,'天'] : duration >= 3600000 ? [3600000,'小时']
-      : duration >= 60000 ? [60000,'分钟'] : duration >= 1000 ? [1000,'秒'] : [1,'毫秒'];
-    $('#granularity').textContent = '每格约 ' + (duration / unitMs).toLocaleString('zh-CN', { maximumFractionDigits:1 }) + ' ' + label;
+    const [unitMs, unitKey] = duration >= 86400000 ? [86400000, 'overview.unit.day']
+      : duration >= 3600000 ? [3600000, 'overview.unit.hour']
+      : duration >= 60000 ? [60000, 'overview.unit.minute']
+      : duration >= 1000 ? [1000, 'overview.unit.second']
+      : [1, 'overview.unit.ms'];
+    $('#granularity').textContent = t('overview.granularity', {
+      value: (duration / unitMs).toLocaleString(i18n.intlLocale, { maximumFractionDigits: 1 }),
+      unit: t(unitKey)
+    });
     calendar.style.setProperty('--rows', rows);
     layout.style.setProperty('--columns', columns);
     const peak = Math.max(1, ...cells.map(c => c.tokens));
     renderedColumns = columns;
-    const tooltipTime = new Intl.DateTimeFormat('zh-CN', {
+    const tooltipTime = new Intl.DateTimeFormat(i18n.intlLocale, {
       month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
     });
     const { showDate, showTime } = heatRange;
-    const tickFormat = new Intl.DateTimeFormat('zh-CN', {
+    const tickFormat = new Intl.DateTimeFormat(i18n.intlLocale, {
       ...(showDate && { month:'numeric', day:'numeric' }),
       ...(showTime && { hour:'2-digit', minute:'2-digit', hour12:false })
     });
@@ -355,7 +376,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       const n = c.tokens;
       const level = n ? Math.ceil(Math.sqrt(n / peak) * (colors.length - 1)) : 0;
       button.style.setProperty('--cell', colors[level]);
-      button.setAttribute('aria-label', interval + ' · ' + n.toLocaleString('zh-CN') + ' Tokens');
+      button.setAttribute('aria-label', t('overview.heatTip', {
+        interval,
+        tokens: n.toLocaleString(i18n.intlLocale)
+      }));
       button.onpointerenter = button.onfocus = button.onclick = () => showHeatTip(button);
       button.onpointerleave = button.onblur = hideHeatTip;
       const column = Math.floor(i / rows);
@@ -383,7 +407,24 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   dateTrigger.prepend(glyph('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 4'));
   prevMonth.append(glyph('m14 6-6 6 6 6'));
   nextMonth.append(glyph('m10 6 6 6-6 6'));
-  for (let month = 0; month < 12; month++) dateMonth.add(new Option((month + 1) + ' 月', month));
+  const dateWeekdays = [...view.querySelectorAll('.date-weekdays small')];
+  function populateDateLocale() {
+    const selectedMonth = dateMonth.value;
+    const monthFmt = new Intl.DateTimeFormat(i18n.intlLocale, { month: 'short' });
+    dateMonth.replaceChildren();
+    for (let month = 0; month < 12; month++) {
+      const label = i18n.locale === 'zh-CN' ? (month + 1) + ' 月' : monthFmt.format(new Date(2024, month, 1));
+      dateMonth.add(new Option(label, month));
+    }
+    if (selectedMonth !== '') dateMonth.value = selectedMonth;
+    const weekdayFmt = new Intl.DateTimeFormat(i18n.intlLocale, { weekday: 'narrow' });
+    dateWeekdays.forEach((node, idx) => {
+      node.textContent = weekdayFmt.format(new Date(2024, 0, 1 + idx));
+    });
+    if (monthShown && datePicker.matches(':popover-open')) {
+      showDateMonth(monthShown.getFullYear(), monthShown.getMonth(), view.activeElement?.dataset?.date);
+    }
+  }
   const defaultEnd = new Date(report.generatedAt);
   const defaultStart = new Date(defaultEnd);
   defaultStart.setDate(defaultStart.getDate() - 6);
@@ -391,9 +432,9 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const latestDate = () => localDate(new Date(report.generatedAt));
   const dayDate = value => new Date(value + 'T12:00:00');
   const firstDate = '0001-01-01';
-  const dayLabel = new Intl.DateTimeFormat('zh-CN', { dateStyle:'full' });
   let monthShown, rangeStart;
   function showDateMonth(year, month, focusDate) {
+    const dayLabel = new Intl.DateTimeFormat(i18n.intlLocale, { dateStyle: 'full' });
     const latest = latestDate();
     const last = dayDate(latest);
     const lastYear = last.getFullYear();
@@ -433,7 +474,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.toggleAttribute('data-in-range', selected);
       button.toggleAttribute('data-endpoint', day === start || day === end);
     }
-    $('.date-picker output').textContent = rangeStart ? '选择结束日期' : '选择开始日期';
+    $('.date-picker output').textContent = rangeStart ? t('overview.pickEndDate') : t('overview.pickStartDate');
     if (focusDate) dateDays.querySelector('[autofocus]')?.focus({ preventScroll:true });
   }
   datePicker.onbeforetoggle = event => {
@@ -504,7 +545,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (custom) {
       const label = customRange.join(' — ');
       dateTrigger.querySelector('span').textContent = label;
-      dateTrigger.setAttribute('aria-label', '自定义统计日期，' + label);
+      dateTrigger.setAttribute('aria-label', t('overview.customDateAria', { range: label }));
     } else {
       $('#dates').textContent = ['rolling','quotaWeek'].includes(period) ? formatTime(start) + ' — ' + formatTime(end)
         : localDate(new Date(start)) + ' — ' + localDate(new Date(end - 1));
@@ -512,10 +553,15 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const snapshot = Date.parse(generatedAt);
     const series = cells.filter(c => c.start <= snapshot && c.end > c.start);
     $('.grid').replaceChildren();
-    tile('已记录响应', compact.format(totals.responses), '按响应 ID 去重', series.map(s => s.responses), 'M3 8h15m-4-4 4 4-4 4 M21 16H6m4 4-4-4 4-4', 'var(--blue)');
-    tile('总 Tokens', compact.format(totals.tokens), '输入 ' + compact.format(totals.input) + ' · 输出 ' + compact.format(totals.output), series.map(s => s.tokens), 'm12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5', 'var(--violet)');
+    tile(t('overview.tile.responses'), compact.format(totals.responses), t('overview.tile.responsesDetail'), series.map(s => s.responses), 'M3 8h15m-4-4 4 4-4 4 M21 16H6m4 4-4-4 4-4', 'var(--blue)');
+    tile(t('overview.tile.totalTokens'), compact.format(totals.tokens), t('overview.tile.tokensDetail', {
+      input: compact.format(totals.input),
+      output: compact.format(totals.output)
+    }), series.map(s => s.tokens), 'm12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5', 'var(--violet)');
     const rate = s => s.input ? 100 * s.cached / s.input : null;
-    tile('输入缓存命中率', totals.input ? rate(totals).toFixed(1) + '%' : '—', compact.format(totals.cached) + ' 缓存 Tokens', series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
+    tile(t('overview.tile.cacheHit'), totals.input ? rate(totals).toFixed(1) + '%' : '—', t('overview.tile.cachedDetail', {
+      cached: compact.format(totals.cached)
+    }), series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
     // Historical ranges end at midnight (exclusive); include records at the snapshot itself.
     const heatEnd = period === 'rolling' ? snapshot + 1 : Math.min(end, snapshot + 1);
     // Custom dates are inclusive calendar days, even across daylight-saving changes.
@@ -527,8 +573,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const list = $('#models .items');
     list.replaceChildren();
     const palette = ['#629aff', '#9d89ef', '#42bcab', '#f3b768', '#ce83ab'];
-    const featured = models.slice(0, palette.length).map(([name, tokens], index) => ({ name, tokens, color:palette[index] }));
-    const other = { name:'其他模型', color:'var(--muted)' };
+    const featured = models.slice(0, palette.length).map(([rawName, tokens], index) => ({
+      rawName, name: displayModel(rawName), tokens, color: palette[index]
+    }));
+    const other = { name: t('overview.otherModels'), color: 'var(--muted)' };
     const ring = $('#model-ring');
     ring.hidden = !totals.tokens;
     ring.querySelector('strong').textContent = compact.format(totals.tokens);
@@ -554,11 +602,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const remaining = models.slice(palette.length);
     if (remaining.length) {
       addSlice(remaining.reduce((sum, [, tokens]) => sum + tokens, 0), other.color);
-      const details = addUsageOverflow(list, 'remaining-models', '查看其余模型');
-      for (const [model, tokens] of remaining) addModel(details, model, tokens, other.color);
+      const details = addUsageOverflow(list, 'remaining-models', t('overview.moreModelsAria'));
+      for (const [model, tokens] of remaining) addModel(details, displayModel(model), tokens, other.color);
     }
     ring.style.backgroundImage = stops.length ? 'conic-gradient(' + stops.join(',') + ')' : '';
-    if (!models.length) add(list, 'small', '这段时间没有模型用量记录。');
+    if (!models.length) add(list, 'small', t('overview.emptyModels'));
     const projectLegend = $('#project-usage .project-legend');
     projectLegend.replaceChildren();
     projectLegend.hidden = !projects.length;
@@ -568,21 +616,25 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const projectList = $('#project-usage .items');
     projectList.replaceChildren();
     const detailLimit = 10;
-    function addProject(parent, [name, stats]) {
+    function addProject(parent, [rawProjectName, stats]) {
+      const projectName = displayProject(rawProjectName);
       const item = add(parent,'div','','project');
       const row = add(item,'div','','row');
-      add(row,'span',name);
+      add(row,'span',projectName);
       add(row,'small',compact.format(stats.tokens));
       const byModel = new Map(stats.modelTokens);
-      const segments = featured.map(({ name, color }) => ({ name, color, tokens:byModel.get(name) ?? 0 }))
+      const segments = featured.map(({ rawName, name, color }) => ({ name, color, tokens: byModel.get(rawName) ?? 0 }))
         .filter(segment => segment.tokens > 0);
       const otherTokens = stats.tokens - segments.reduce((sum, segment) => sum + segment.tokens, 0);
       if (otherTokens > 0) segments.push({ ...other, tokens:otherTokens });
       const bar = add(item, 'div', '', 'project-bar');
-      const breakdown = segments.map(({ name, tokens }) => name + ' ' + tokens.toLocaleString('zh-CN') + ' Tokens');
+      const breakdown = segments.map(({ name, tokens }) => t('overview.projectBreakdownItem', {
+        name,
+        tokens: tokens.toLocaleString(i18n.intlLocale)
+      }));
       bar.title = breakdown.join('\n');
       bar.setAttribute('role', 'img');
-      bar.setAttribute('aria-label', [name, ...breakdown].join('，'));
+      bar.setAttribute('aria-label', [projectName, ...breakdown].join(t('overview.listSeparator')));
       for (const { color, tokens } of segments) {
         const segment = add(bar, 'span', '');
         segment.style.width = share(tokens) + '%';
@@ -591,24 +643,24 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }
     for (const project of projects.slice(0, detailLimit)) addProject(projectList, project);
     if (projects.length > detailLimit) {
-      const details = addUsageOverflow(projectList, 'remaining-projects', '查看其余项目用量');
+      const details = addUsageOverflow(projectList, 'remaining-projects', t('overview.moreProjectsAria'));
       for (const project of projects.slice(detailLimit)) addProject(details, project);
     }
-    if (!projects.length) add(projectList,'small','这段时间没有项目用量记录。');
+    if (!projects.length) add(projectList,'small', t('overview.emptyProjects'));
     const statsCard = $('#model-stats');
     const table = statsCard.querySelector('.table-wrap > table');
     const body = table.tBodies[0];
     body.replaceChildren();
     statsCard.querySelector(':scope > .usage-overflow')?.remove();
-    function addModelStats(parent, [name, stats]) {
+    function addModelStats(parent, [rawName, stats]) {
       const row = add(parent,'tr','');
-      add(row,'td',name);
+      add(row,'td',displayModel(rawName));
       for (const n of [stats.responses, compact.format(stats.input), stats.input ? rate(stats).toFixed(1)+'%' : '—',
         compact.format(stats.output), compact.format(stats.tokens)]) add(row,'td',n,'numeric');
     }
     for (const model of modelStats.slice(0, detailLimit)) addModelStats(body, model);
     if (modelStats.length > detailLimit) {
-      const details = addUsageOverflow(statsCard, 'remaining-model-stats', '查看其余模型数据');
+      const details = addUsageOverflow(statsCard, 'remaining-model-stats', t('overview.moreModelStatsAria'));
       const extraTable = details.appendChild(table.cloneNode(false));
       extraTable.append(table.tHead.cloneNode(true));
       const extraBody = extraTable.createTBody();
@@ -618,13 +670,19 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     records.quotaSnapshot(quota);
   }
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
-  const records = installRecords(view,report);
-  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss);
+  const records = installRecords(view,report,i18n);
+  const appearance = installAppearance(view,payload.beamCss,report.quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
-  const mode = payload.offline ? '离线' : '在线';
   const overviewReport = () => usage === 'current' ? currentReport : report;
-  $('[data-usage="current"]').textContent = '当前' + mode + '用量';
+  const languageSelect = $('#language-preference');
+  if (languageSelect) {
+    languageSelect.value = i18n.preference;
+    languageSelect.onchange = () => {
+      const res = i18n.setPreference(languageSelect.value);
+      if (!res.saved) $('#settings-status').textContent = t('settings.appearance.storageFailed');
+    };
+  }
   function segmentedControl(group, key, onSelect) {
     const buttons = [...group.querySelectorAll('button')];
     const indicator = document.createElement('span');
@@ -671,12 +729,29 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const isCurrent = tab === 'overview' && usage === 'current';
     const snapshot = tab === 'overview' ? overviewReport() : report;
     $('footer').hidden = tab === 'settings';
-    $('footer').textContent = (isCurrent ? '当前' + mode + '日志快照' : '本机日志快照（含预览记录）') +
-      ' · ' + formatTime(snapshot.generatedAt) + (snapshot.partial ? ' · 部分记录已跳过' : '');
+    const footerPrefix = isCurrent
+      ? t(payload.offline ? 'footer.currentOffline' : 'footer.currentOnline')
+      : t('footer.total');
+    $('footer').textContent = footerPrefix +
+      ' · ' + formatTime(snapshot.generatedAt) + (snapshot.partial ? ' · ' + t('footer.partial') : '');
     appearance.sync();
   }
+  function applyLanguage() {
+    host.lang = i18n.locale;
+    i18n.applyDom(view);
+    if (languageSelect) languageSelect.value = i18n.preference;
+    scaleLess.textContent = t('overview.scaleLess');
+    scaleMore.textContent = t('overview.scaleMore');
+    $('[data-usage="current"]').textContent = t(payload.offline ? 'overview.usageCurrentOffline' : 'overview.usageCurrentOnline');
+    populateDateLocale();
+    syncUpdates(currentUpdate, true);
+    records.refresh();
+    appearance.repaint();
+    selectTab(tab);
+  }
   $('#period').onchange = render;
-  selectTab(tab);
+  i18n.subscribe(applyLanguage);
+  applyLanguage();
 
   function open() {
     hideTip();
@@ -718,10 +793,26 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     entry.focus();
   });
   let frame = 0;
+  let observedRail = null;
+  const railObserver = new MutationObserver(schedule);
   function mount() {
     frame = 0;
-    appearance.sync();
     const rail = document.querySelector('[data-app-navigation-rail]');
+    if (rail !== observedRail) {
+      railObserver.disconnect();
+      observedRail = rail;
+      if (rail) {
+        railObserver.observe(rail, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['aria-label', 'title']
+        });
+      }
+    }
+    i18n.sync();
+    appearance.sync();
     const anchor = rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
       ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
       ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
@@ -748,11 +839,12 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','role','data-app-action-sidebar-thread-active','class'] });
-  observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','title','role','data-app-action-sidebar-thread-active','class'] });
+  observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const api = {
     syncUpdates,
+    syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
     generatedAt: report.generatedAt,
     currentGeneratedAt: currentReport.generatedAt,
@@ -776,7 +868,9 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
       observer.disconnect();
+      railObserver.disconnect();
       heatObserver.disconnect();
+      i18n.dispose();
       appearance.dispose();
       cancelAnimationFrame(frame);
       document.removeEventListener('click', leaveForNavigation, true);

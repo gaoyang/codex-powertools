@@ -1,5 +1,6 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n) {
+  const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const defaults = { composer:true, sidebar:true, powerSlider:true, composerPalette:'accent', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
@@ -347,6 +348,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       }
     }
   }
+  let refreshPowerSampleLabel = () => {};
   function paint() {
     for (const kind of ['composer','sidebar']) {
       const group = view.querySelector('#' + kind + '-options');
@@ -354,22 +356,30 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       group.querySelector('fieldset').disabled = !settings[kind];
       for (const button of group.querySelectorAll('[data-palette]')) {
         const name = button.dataset.palette;
+        const fallbackLabel = name === 'sync' ? '跟随输入框' : (palettes[name]?.[0] ?? name);
+        button.textContent = tr('settings.palette.' + name, fallbackLabel);
         button.setAttribute('aria-pressed', name === settings[kind+'Palette']);
         button.style.setProperty('--swatch','linear-gradient(125deg,' + colors(name === 'sync' ? settings.composerPalette : name).join(',') + ')');
       }
       const editor = group.querySelector('.custom-colors');
       editor.hidden = settings[kind+'Palette'] !== 'custom';
-      [...editor.querySelectorAll('input')].forEach((input,i) => { input.value = settings.custom[i]; });
+      [...editor.querySelectorAll('input')].forEach((input,i) => {
+        input.value = settings.custom[i];
+        input.setAttribute('aria-label', tr('settings.appearance.colorStopAria', '色标 ' + (i+1), { index: i + 1 }));
+      });
       const speed = settings[kind+'Speed'];
       group.querySelector('input[type=range]').value = speed;
       group.querySelector('output').textContent = (Math.round(speed / 10) / 10).toFixed(1) + '×';
       const preview = group.querySelector('.try');
-      preview.textContent = force[kind] ? '停止预览' : '在工作区预览';
+      preview.textContent = force[kind]
+        ? tr('settings.appearance.previewStop', '停止预览')
+        : tr('settings.appearance.previewStart', '在工作区预览');
       preview.setAttribute('aria-pressed', force[kind]);
     }
     const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
+    refreshPowerSampleLabel();
     sync();
   }
   let storageAvailable = true;
@@ -378,7 +388,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     settings[prop] = value;
     if (value === false && Object.hasOwn(force, prop)) force[prop] = false;
     try { localStorage.setItem(key,JSON.stringify(settings)); }
-    catch { storageAvailable = false; view.querySelector('#settings-status').textContent = '当前窗口无法保存设置，已临时应用。'; }
+    catch {
+      storageAvailable = false;
+      view.querySelector('#settings-status').textContent = tr('settings.appearance.storageFailed', '当前窗口无法保存设置，已临时应用。');
+    }
     paint();
   }
   for (const kind of ['composer','sidebar']) {
@@ -392,7 +405,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const input = document.createElement('input');
       input.type = 'color';
       input.value = color;
-      input.setAttribute('aria-label','色标 ' + (index+1));
+      input.setAttribute('aria-label', tr('settings.appearance.colorStopAria', '色标 ' + (index+1), { index: index + 1 }));
       input.oninput = () => save('custom',settings.custom.map((v,i) => i === index ? input.value : v));
       editor.append(input);
     }
@@ -400,7 +413,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.palette = name;
-      button.textContent = label;
+      button.textContent = tr('settings.palette.' + name, label);
       button.onclick = () => save(kind+'Palette',name);
       group.querySelector('.palettes').append(button);
     }
@@ -424,8 +437,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const tierButtons = powerSliderGroup ? [...powerSliderGroup.querySelectorAll('[data-power-tier]')] : [];
     const fastBtn = powerSliderGroup?.querySelector('#power-slider-fast');
     if (sampleRoot && sampleTrack && sampleRange && sampleThumb && sampleInput) {
-      const tierLabels = ['低', '中', '高', '超高'];
-      const maxTier = tierLabels.length - 1;
+      const fallbackTierLabels = ['低', '中', '高', '超高'];
+      const tierLabel = idx => tr('settings.powerSlider.tier' + idx, fallbackTierLabels[idx] ?? String(idx));
+      const maxTier = fallbackTierLabels.length - 1;
       let currentTier = Number(sampleInput.getAttribute('aria-valuenow'));
       if (!Number.isInteger(currentTier) || currentTier < 0 || currentTier > maxTier) currentTier = 2;
       let visualRatio = currentTier / maxTier;
@@ -447,10 +461,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const applyTier = tier => {
         currentTier = Math.max(0, Math.min(maxTier, Math.round(tier)));
         sampleInput.setAttribute('aria-valuenow', String(currentTier));
-        sampleInput.setAttribute('aria-valuetext', tierLabels[currentTier]);
+        sampleInput.setAttribute('aria-valuetext', tierLabel(currentTier));
         sampleRoot.setAttribute('data-highlighted', String(currentTier === maxTier));
         sampleTicks.forEach((tick, i) => tick.setAttribute('data-selected', String(i <= currentTier)));
         tierButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === currentTier)));
+      };
+      refreshPowerSampleLabel = () => {
+        sampleInput.setAttribute('aria-valuetext', tierLabel(currentTier));
       };
       const animateTo = targetRatio => {
         cancelSampleAnim();
@@ -555,5 +572,5 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     window.addEventListener('storage',storage);
     attached = true;
   }
-  return { attach, sync, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
+  return { attach, sync, repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }
