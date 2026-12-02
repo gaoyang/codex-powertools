@@ -58,3 +58,28 @@ test('createSidebarMounter probes lightly within cache TTL and reinjects on relo
   assert.deepEqual(refreshed, [{ mounted: true, visible: true }]);
   assert.deepEqual(calls, ['installSidebar', 'probeSidebar', 'probeSidebar', 'installSidebar', 'installSidebar']);
 });
+
+test('createSidebarMounter scans once and omits duplicate currentReport when homes match', async () => {
+  let buildCount = 0;
+  let capturedPayload;
+
+  const mountOnce = await createSidebarMounter({
+    home: '/tmp/codex-single',
+    localHomes: async () => ['/tmp/codex-single', '/tmp/codex-single/'],
+    now: () => new Date('2026-12-02T01:00:00Z'),
+    buildReport: async ({ now }) => {
+      buildCount++;
+      return { generatedAt: now.toISOString(), tag: buildCount };
+    },
+    runOnPages: async (_port, _fn, arg) => {
+      capturedPayload = arg;
+      return [{ mounted: true, visible: true }];
+    }
+  });
+
+  await mountOnce('9222');
+  assert.equal(buildCount, 1);
+  assert.equal(capturedPayload.report.tag, 1);
+  assert.equal('currentReport' in capturedPayload, false);
+});
+

@@ -6,7 +6,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     previous?.dispose();
     return { removed: Boolean(previous) };
   }
-  let { report, currentReport } = payload;
+  let report = payload.report;
+  let currentReport = payload.currentReport ?? report;
   if (previous?.instance === payload.instance) {
     previous.update(report, currentReport);
     return { mounted: true, visible: previous.visible() };
@@ -561,9 +562,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     if (tab === 'overview') render();
     if (tab === 'requests') records.requests();
     if (tab === 'quota') records.quotas();
+    const isCurrent = tab === 'overview' && usage === 'current';
     const snapshot = tab === 'overview' ? overviewReport() : report;
     $('footer').hidden = tab === 'settings';
-    $('footer').textContent = (snapshot === currentReport ? '当前' + mode + '日志快照' : '本机日志快照（含预览记录）') +
+    $('footer').textContent = (isCurrent ? '当前' + mode + '日志快照' : '本机日志快照（含预览记录）') +
       ' · ' + formatTime(snapshot.generatedAt) + (snapshot.partial ? ' · 部分记录已跳过' : '');
     appearance.sync();
   }

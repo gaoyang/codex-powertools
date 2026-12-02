@@ -59,11 +59,19 @@ export async function createSidebarMounter(values = {}) {
     if (!refreshPromise) {
       refreshPromise = (async () => {
         const homes = await resolveHomes(currentHome, home);
+        const uniqueHomes = [...new Set(homes.map(dir => path.resolve(dir)))];
+        const resolvedCurrent = path.resolve(currentHome);
         const now = nowFn();
-        [report, currentReport] = await Promise.all([
-          build({ homes, cache, now }),
-          build({ home:currentHome, cache:currentCache, now })
-        ]);
+        if (uniqueHomes.length === 1 && uniqueHomes[0] === resolvedCurrent) {
+          report = await build({ homes: uniqueHomes, cache, now });
+          currentReport = report;
+          currentCache?.clear();
+        } else {
+          [report, currentReport] = await Promise.all([
+            build({ homes: uniqueHomes, cache, now }),
+            build({ home:currentHome, cache:currentCache, now })
+          ]);
+        }
       })().finally(() => { refreshPromise = undefined; });
     }
     await refreshPromise;
@@ -79,8 +87,15 @@ export async function createSidebarMounter(values = {}) {
       });
       if (probe.length && probe.every(r => r.upToDate)) return probe;
     }
-    const results = await runPages(port, installSidebar,
-      { instance, template, beamCss, report, currentReport, offline:values.offline }, helpers);
+    const payload = {
+      instance,
+      template,
+      beamCss,
+      report,
+      ...(currentReport !== report ? { currentReport } : {}),
+      offline: values.offline
+    };
+    const results = await runPages(port, installSidebar, payload, helpers);
     lastMountedKey = key;
     return results;
   }
