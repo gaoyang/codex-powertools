@@ -5,7 +5,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { readActivePort, runOnCodexPages } from './cdp.mjs';
+import { resolveCodexEndpoint, runOnCodexPages } from './cdp.mjs';
 import { DEFAULT_APP_PATH, DEFAULT_CDP_PORT, listCodexProcesses, relaunchCodexProcess } from './daemon.mjs';
 import { installSidebar } from './renderer.mjs';
 
@@ -90,12 +90,21 @@ async function fileExists(filePath) {
   }
 }
 
-async function resolveStableNodePath(execPath = process.execPath) {
-  const realExec = await realpath(execPath).catch(() => execPath);
-  for (const candidate of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
-    const realCandidate = await realpath(candidate).catch(() => null);
+function isEphemeralNodePath(filePath) {
+  return /(?:^|\/)fnm_multishells(?:\/|$)/.test(filePath)
+    || /^\/(?:private\/)?(?:var\/folders|tmp)\//.test(filePath);
+}
+
+export async function resolveStableNodePath(execPath = process.execPath, {
+  realpathImpl = realpath,
+  stableCandidates = ['/opt/homebrew/bin/node', '/usr/local/bin/node']
+} = {}) {
+  const realExec = await realpathImpl(execPath).catch(() => execPath);
+  for (const candidate of stableCandidates) {
+    const realCandidate = await realpathImpl(candidate).catch(() => null);
     if (realCandidate && realCandidate === realExec) return candidate;
   }
+  if (isEphemeralNodePath(execPath)) return realExec;
   return execPath;
 }
 
@@ -122,7 +131,10 @@ async function installAgent(values) {
   if (process.platform !== 'darwin') {
     throw Error('一键无感安装目前仅支持 macOS。');
   }
-  const appPath = values.app ?? DEFAULT_APP_PATH;
+  const appPath = values.app ? path.resolve(values.app) : DEFAULT_APP_PATH;
+  const homePath = values.home
+    ? path.resolve(values.home)
+    : (process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : undefined);
   const port = values.port ?? DEFAULT_CDP_PORT;
   if (!/^\d+$/.test(String(port)) || Number(port) < 0 || Number(port) > 65535) {
     throw Error('--port 必须是 0 到 65535 之间的整数（0 表示自动分配随机空闲端口）。');
@@ -136,9 +148,9 @@ async function installAgent(values) {
   const logPath = defaultLogPath();
   const nodePath = await resolveStableNodePath();
   const daemonArgs = [];
-  if (values.app) daemonArgs.push('--app', values.app);
+  if (values.app) daemonArgs.push('--app', appPath);
   if (values.port !== undefined) daemonArgs.push('--port', String(values.port));
-  if (values.home) daemonArgs.push('--home', values.home);
+  if (homePath) daemonArgs.push('--home', homePath);
 
   await Promise.all([
     mkdir(path.dirname(plistPath), { recursive: true }),
@@ -192,15 +204,16 @@ async function installAgent(values) {
   console.log('以后直接照常打开 Codex 即可，Powertools 会自动无感接入。');
 }
 
-async function uninstallAgent() {
+async function uninstallAgent(values) {
   if (process.platform !== 'darwin') {
     throw Error('卸载命令目前仅支持 macOS。');
   }
   const plistPath = defaultPlistPath();
   const domain = guiDomain();
-  await launchctl('bootout', `${domain}/${AGENT_LABEL}`).catch(() => {});
+  const serviceTarget = `${domain}/${AGENT_LABEL}`;
+  await bootoutAndWait(serviceTarget);
   await rm(plistPath, { force: true });
-  await runOnCodexPages(undefined, installSidebar, null).catch(() => {});
+  await runOnCodexPages(values.port, installSidebar, null).catch(() => {});
   console.log('已停止并移除 Codex Powertools 后台守护。');
 }
 
@@ -208,7 +221,7 @@ async function showStatus(values) {
   if (process.platform !== 'darwin') {
     throw Error('状态检查目前仅支持 macOS。');
   }
-  const appPath = values.app ?? DEFAULT_APP_PATH;
+  const appPath = values.app ? path.resolve(values.app) : DEFAULT_APP_PATH;
   const plistPath = defaultPlistPath();
   const logPath = defaultLogPath();
   const installed = await fileExists(plistPath);
@@ -223,8 +236,9 @@ async function showStatus(values) {
     console.log('守护运行状态：未运行');
   }
 
+  let processes = [];
   try {
-    const processes = await listCodexProcesses(appPath);
+    processes = await listCodexProcesses(appPath);
     if (!processes.length) {
       console.log('Codex 进程状态：未运行');
     } else {
@@ -236,8 +250,16 @@ async function showStatus(values) {
     console.log('Codex 进程状态：无法检测（' + err.message + '）');
   }
 
-  const activePort = await readActivePort();
-  if (activePort) console.log('当前调试端口：127.0.0.1:' + activePort);
+  const cdpProc = processes.find(proc => proc.hasCdp);
+  const probePort = values.port ?? (cdpProc?.cdpPort && cdpProc.cdpPort !== '0' ? cdpProc.cdpPort : undefined);
+  if (values.port !== undefined || cdpProc) {
+    try {
+      const endpoint = await resolveCodexEndpoint(probePort);
+      console.log(`当前调试端口：127.0.0.1:${endpoint.port}（可用，${endpoint.targets.length} 个 Codex 页面）`);
+    } catch (err) {
+      console.log(`当前调试端口：暂不可用（${err.message}）`);
+    }
+  }
   console.log('日志文件：' + logPath);
 }
 
@@ -253,7 +275,7 @@ async function main() {
   });
   const command = positionals[0] ?? 'status';
   if (command === 'install') await installAgent(values);
-  else if (command === 'uninstall') await uninstallAgent();
+  else if (command === 'uninstall') await uninstallAgent(values);
   else if (command === 'status') await showStatus(values);
   else throw Error('未知命令：' + command + '。可用命令：install、uninstall、status。');
 }

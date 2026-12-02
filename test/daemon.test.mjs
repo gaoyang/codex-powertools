@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildLaunchAgentPlist } from '../desktop/agent.mjs';
+import { buildLaunchAgentPlist, resolveStableNodePath } from '../desktop/agent.mjs';
 import { readActivePort, readActivePorts, resolveCodexEndpoint } from '../desktop/cdp.mjs';
 import { decideDaemonAction, findCodexProcesses, parseEtimeSeconds } from '../desktop/daemon.mjs';
 
@@ -155,4 +155,30 @@ test('resolveCodexEndpoint falls back past stale ports and ignores incomplete ta
   assert.equal(resolved.port, '62222');
   assert.equal(resolved.targets.length, 1);
   assert.equal(resolved.targets[0].url, 'app://-/codex');
+});
+
+test('resolveStableNodePath prefers Homebrew symlink and unwraps ephemeral multishell symlinks', async () => {
+  const map = new Map([
+    ['/opt/homebrew/Cellar/node/22.15.0/bin/node', '/opt/homebrew/Cellar/node/22.15.0/bin/node'],
+    ['/opt/homebrew/bin/node', '/opt/homebrew/Cellar/node/22.15.0/bin/node'],
+    ['/var/folders/ab/cd/T/fnm_multishells/12345/bin/node', '/Users/demo/.local/share/fnm/node-versions/v22.15.0/installation/bin/node'],
+    ['/Users/demo/.nvm/versions/node/v22.15.0/bin/node', '/Users/demo/.nvm/versions/node/v22.15.0/bin/node']
+  ]);
+  const realpathImpl = async p => {
+    if (!map.has(p)) throw Object.assign(Error('ENOENT'), { code: 'ENOENT' });
+    return map.get(p);
+  };
+
+  assert.equal(
+    await resolveStableNodePath('/opt/homebrew/Cellar/node/22.15.0/bin/node', { realpathImpl }),
+    '/opt/homebrew/bin/node'
+  );
+  assert.equal(
+    await resolveStableNodePath('/var/folders/ab/cd/T/fnm_multishells/12345/bin/node', { realpathImpl }),
+    '/Users/demo/.local/share/fnm/node-versions/v22.15.0/installation/bin/node'
+  );
+  assert.equal(
+    await resolveStableNodePath('/Users/demo/.nvm/versions/node/v22.15.0/bin/node', { realpathImpl }),
+    '/Users/demo/.nvm/versions/node/v22.15.0/bin/node'
+  );
 });
