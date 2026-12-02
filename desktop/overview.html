@@ -281,11 +281,34 @@ fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
 .speed input {width:clamp(100px,18vw,210px);accent-color:var(--blue)}
 .speed output {width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
 .sample {position:relative;border-radius:11px;min-width:0;flex:1;min-height:39px;padding:8px 14px;border:1px solid var(--line);color:var(--muted);background:var(--base);font-size:12px}
-.sample-thread {flex:0 1 268px;min-height:34px;padding:6px 10px;gap:8px;border:0;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px}
+.sample-thread {flex:0 1 348px;min-height:34px;padding:6px 10px;gap:8px;border:0;border-radius:8px;background:var(--raised);color:var(--text);font-size:13px}
 .sample-thread-spinner {flex:none;width:14px;height:14px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--muted) 32%,transparent);border-top-color:var(--muted);animation:cpt-spin .9s linear infinite}
 fieldset:disabled .sample-thread-spinner {animation-play-state:paused}
 .sample-thread-title {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:450}
 .sample-thread-time {flex:none;font-size:11px;color:var(--muted)}
+.power-slider-preview {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding:15px 18px 14px}
+.power-slider-demo {flex:0 1 280px;min-width:min(220px,100%)}
+.power-slider-shell {position:relative}
+.power-slider-root {position:relative;display:flex;align-items:center;height:28px;touch-action:none;user-select:none}
+.Track-sample {position:relative;z-index:1;width:100%;height:24px;border-radius:999px;overflow:hidden;background:var(--idle);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 7%,transparent)}
+.Range-sample {position:absolute;inset:0 auto 0 0;border-radius:inherit;background:var(--blue)}
+.TickRail-sample {position:absolute;inset:0;z-index:1;pointer-events:none}
+.Tick-sample {position:absolute;top:50%;width:4px;height:4px;border-radius:50%;transform:translate(-50%,-50%);background:color-mix(in srgb,var(--text) 28%,transparent)}
+.Tick-sample[data-selected="true"] {background:#ffffff99}
+.Tick-sample:nth-child(1) {left:calc(0% + 13px)}
+.Tick-sample:nth-child(2) {left:calc(33.333% + 4.33px)}
+.Tick-sample:nth-child(3) {left:calc(66.667% - 4.33px)}
+.Tick-sample:nth-child(4) {left:calc(100% - 13px)}
+.VisualThumbRail-sample {position:absolute;inset:0;z-index:2;pointer-events:none}
+.ThumbScale-sample {position:absolute;top:50%;width:26px;height:26px;border-radius:50%;transform:translate(-50%,-50%);background:light-dark(#fff,#f3f4f6);border:1px solid color-mix(in srgb,var(--text) 14%,transparent);box-shadow:0 1px 4px #0004,0 0 1px #0003;transition:transform .12s ease}
+.power-slider-root[data-dragging="true"] .ThumbScale-sample {transform:translate(-50%,-50%) scale(1.06)}
+.ThumbInput-sample {position:absolute;inset:0;z-index:3;border-radius:999px;cursor:grab}
+.power-slider-root[data-dragging="true"] .ThumbInput-sample {cursor:grabbing}
+.ThumbInput-sample:focus-visible {outline:2px solid var(--blue);outline-offset:3px}
+.power-slider-labels {display:flex;justify-content:space-between;gap:4px;margin-top:6px}
+.power-slider-labels button {border:0;padding:1px 6px;border-radius:6px;background:transparent;color:var(--muted);font-size:11px;line-height:1.4}
+.power-slider-labels button:hover {color:var(--text);background:var(--raised)}
+.power-slider-labels button[aria-pressed="true"] {color:var(--text);font-weight:600}
 @keyframes cpt-spin {to {transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce) {.sample-thread-spinner {animation:none}}
 .preview-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:15px}
@@ -379,11 +402,37 @@ input[type=search]:focus-visible {outline:0}
         <div class="option"><span>流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色"></div></div>
         <div class="custom-colors option" hidden><span>自定义色板</span></div>
         <label class="option">流光速度<span class="speed"><input type="range" min="25" max="200" step="5" aria-label="侧栏会话流光速度"><output></output></span></label>
-        <div class="preview-row"><div id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-spinner" aria-hidden="true"></span><span class="sample-thread-title">优化侧栏会话流光与设置面板</span><span class="sample-thread-time">刚刚</span></div><button class="try" type="button"></button></div>
+        <div class="preview-row"><div id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title">优化侧栏会话流光与设置面板，这里是示例</span><span class="sample-thread-time">刚刚</span><span class="sample-thread-spinner" aria-hidden="true"></span></div><button class="try" type="button"></button></div>
       </fieldset>
     </article>
     <article class="setting" id="power-slider-options">
-      <div class="setting-head"><div><h2>滑动块动效增强</h2><small>为模型选择器的滑动块启用渐变光晕与粒子动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="滑动块动效增强"></div>
+      <div class="setting-head"><div><h2>滑动块粒子动效</h2><small>为模型选择器的滑动块启用渐变光晕与粒子动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="滑动块粒子动效"></div>
+      <div class="power-slider-preview">
+        <div class="power-slider-demo">
+          <div id="power-slider-sample" class="power-slider-shell" data-model-picker-power-slider>
+            <span class="power-slider-root" data-fast-mode="false" data-highlighted="false" data-dragging="false">
+              <span class="Track-sample">
+                <span class="Range-sample"></span>
+                <span class="TickRail-sample" aria-hidden="true">
+                  <span class="Tick-sample" data-selected="true"></span>
+                  <span class="Tick-sample" data-selected="true"></span>
+                  <span class="Tick-sample" data-selected="true"></span>
+                  <span class="Tick-sample" data-selected="false"></span>
+                </span>
+              </span>
+              <span class="VisualThumbRail-sample" aria-hidden="true"><span class="ThumbScale-sample"></span></span>
+              <span class="ThumbInput-sample" role="slider" tabindex="0" aria-label="滑动块粒子动效示例" aria-valuemin="0" aria-valuemax="3" aria-valuenow="2" aria-valuetext="高"></span>
+            </span>
+          </div>
+          <div class="power-slider-labels" role="group" aria-label="推理强度示例">
+            <button type="button" data-power-tier="0" aria-pressed="false">低</button>
+            <button type="button" data-power-tier="1" aria-pressed="false">中</button>
+            <button type="button" data-power-tier="2" aria-pressed="true">高</button>
+            <button type="button" data-power-tier="3" aria-pressed="false">超高</button>
+          </div>
+        </div>
+        <button class="try" id="power-slider-fast" type="button" aria-pressed="false">极速模式</button>
+      </div>
     </article>
     <article class="setting" id="software-update" hidden>
       <div class="setting-head">

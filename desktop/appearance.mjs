@@ -36,7 +36,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
   const rootStyle = document.createElement('style');
-  rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}\n' + powerSliderCss;
+  rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}\n' + (powerSliderCss || '');
+  const viewStyle = document.createElement('style');
+  viewStyle.textContent = powerSliderCss || '';
   const probe = document.createElement('span');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;color:var(--color-token-focus-border,var(--color-text-info,#367ff5))';
   function colors(name) {
@@ -152,17 +154,22 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     for (const tick of ticks) if (tick.getAttribute('data-selected') === 'true') selected++;
     return Math.max(0, Math.min(1, (Math.max(selected, 1) - 1) / Math.max(ticks.length - 1, 1)));
   }
-  function syncSliders() {
+  const sliderThumbSelector = '[data-model-picker-power-slider] [class^="VisualThumbRail-"] > [class^="ThumbScale-"]';
+  function syncSliders(includeViewSample = false) {
     syncPowerSliderGuard();
     if (!settings.powerSlider) {
       for (const cleanup of sliders.values()) cleanup();
       sliders.clear();
       return;
     }
-    for (const [thumb, cleanup] of sliders) {
-      if (!thumb.isConnected) { cleanup(); sliders.delete(thumb); }
+    const activeThumbs = new Set(document.querySelectorAll(sliderThumbSelector));
+    if (includeViewSample) {
+      for (const thumb of view.querySelectorAll(sliderThumbSelector)) activeThumbs.add(thumb);
     }
-    for (const thumb of document.querySelectorAll('[data-model-picker-power-slider] [class^="VisualThumbRail-"] > [class^="ThumbScale-"]')) {
+    for (const [thumb, cleanup] of sliders) {
+      if (!activeThumbs.has(thumb)) { cleanup(); sliders.delete(thumb); }
+    }
+    for (const thumb of activeThumbs) {
       if (sliders.has(thumb)) continue;
       const root = thumb.closest('[data-fast-mode]');
       const range = root?.querySelector('[class^="Track-"] > [class^="Range-"]');
@@ -288,7 +295,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   function sync() {
     if (!attached) return;
-    syncSliders();
+    const settingsVisible = view.host.isConnected && !view.querySelector('#settings').hidden;
+    syncSliders(settingsVisible);
     const wanted = new Map();
     const rows = [...document.querySelectorAll(workingRow)];
     // Codex uses role=status on the working spinner. Other row indicators use role=img or plain text.
@@ -308,7 +316,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       for (const row of running) wanted.set(row,'sidebar');
       if (force.sidebar && !running.length && rows.length) wanted.set(rows.find(r => r.getAttribute('data-app-action-sidebar-thread-active') === 'true') || rows[0],'sidebar');
     }
-    if (view.host.isConnected && !view.querySelector('#settings').hidden) {
+    if (settingsVisible) {
       for (const kind of ['composer','sidebar']) {
         if (settings[kind] && sample(kind).checkVisibility()) wanted.set(sample(kind),kind);
       }
@@ -397,22 +405,151 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       group.querySelector('.palettes').append(button);
     }
   }
-  const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
+  let sampleAnimFrame = 0;
+  function cancelSampleAnim() {
+    if (sampleAnimFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(sampleAnimFrame);
+    sampleAnimFrame = 0;
+  }
+  const powerSliderGroup = view.querySelector('#power-slider-options');
+  const powerSliderSwitch = powerSliderGroup?.querySelector('input[type=checkbox]');
   if (powerSliderSwitch) powerSliderSwitch.onchange = e => save('powerSlider', e.target.checked);
+  const powerSliderSample = view.querySelector('#power-slider-sample');
+  if (powerSliderSample) {
+    const sampleRoot = powerSliderSample.querySelector('[data-fast-mode]');
+    const sampleTrack = sampleRoot?.querySelector('[class^="Track-"]');
+    const sampleRange = sampleRoot?.querySelector('[class^="Track-"] > [class^="Range-"]');
+    const sampleThumb = sampleRoot?.querySelector('[class^="VisualThumbRail-"] > [class^="ThumbScale-"]');
+    const sampleInput = sampleRoot?.querySelector('[role="slider"], [class^="ThumbInput-"]');
+    const sampleTicks = sampleRoot ? [...sampleRoot.querySelectorAll('[class^="Tick-"]')] : [];
+    const tierButtons = powerSliderGroup ? [...powerSliderGroup.querySelectorAll('[data-power-tier]')] : [];
+    const fastBtn = powerSliderGroup?.querySelector('#power-slider-fast');
+    if (sampleRoot && sampleTrack && sampleRange && sampleThumb && sampleInput) {
+      const tierLabels = ['低', '中', '高', '超高'];
+      const maxTier = tierLabels.length - 1;
+      let currentTier = Number(sampleInput.getAttribute('aria-valuenow'));
+      if (!Number.isInteger(currentTier) || currentTier < 0 || currentTier > maxTier) currentTier = 2;
+      let visualRatio = currentTier / maxTier;
+      let dragging = false;
+      let dragPointerId = null;
+
+      const edgeFor = ratio => {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        const pct = +(clamped * 100).toFixed(3);
+        const px = +(13 - 26 * clamped).toFixed(2);
+        return 'calc(' + pct + '% ' + (px >= 0 ? '+ ' + px : '- ' + Math.abs(px)) + 'px)';
+      };
+      const applyVisual = ratio => {
+        visualRatio = Math.max(0, Math.min(1, ratio));
+        const edge = edgeFor(visualRatio);
+        sampleThumb.style.left = edge;
+        sampleRange.style.width = edge;
+      };
+      const applyTier = tier => {
+        currentTier = Math.max(0, Math.min(maxTier, Math.round(tier)));
+        sampleInput.setAttribute('aria-valuenow', String(currentTier));
+        sampleInput.setAttribute('aria-valuetext', tierLabels[currentTier]);
+        sampleRoot.setAttribute('data-highlighted', String(currentTier === maxTier));
+        sampleTicks.forEach((tick, i) => tick.setAttribute('data-selected', String(i <= currentTier)));
+        tierButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === currentTier)));
+      };
+      const animateTo = targetRatio => {
+        cancelSampleAnim();
+        const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced || typeof requestAnimationFrame !== 'function' || typeof performance === 'undefined') {
+          applyVisual(targetRatio);
+          return;
+        }
+        const from = visualRatio;
+        if (Math.abs(targetRatio - from) < 0.001) { applyVisual(targetRatio); return; }
+        const start = performance.now();
+        const duration = 140;
+        const step = now => {
+          const p = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - p, 3);
+          applyVisual(from + (targetRatio - from) * eased);
+          if (p < 1) sampleAnimFrame = requestAnimationFrame(step);
+          else sampleAnimFrame = 0;
+        };
+        sampleAnimFrame = requestAnimationFrame(step);
+      };
+      const selectTier = (tier, animate = false) => {
+        applyTier(tier);
+        const target = currentTier / maxTier;
+        if (animate) animateTo(target);
+        else { cancelSampleAnim(); applyVisual(target); }
+      };
+      const ratioFromEvent = e => {
+        const rect = sampleTrack.getBoundingClientRect();
+        const span = Math.max(rect.width - 26, 1);
+        return Math.max(0, Math.min(1, (e.clientX - rect.left - 13) / span));
+      };
+
+      selectTier(currentTier, false);
+
+      sampleRoot.onpointerdown = e => {
+        if (e.button !== undefined && e.button !== 0) return;
+        cancelSampleAnim();
+        dragging = true;
+        dragPointerId = e.pointerId;
+        sampleRoot.setAttribute('data-dragging', 'true');
+        sampleRoot.setPointerCapture?.(e.pointerId);
+        sampleInput.focus?.();
+        const ratio = ratioFromEvent(e);
+        applyVisual(ratio);
+        applyTier(ratio * maxTier);
+      };
+      sampleRoot.onpointermove = e => {
+        if (!dragging || (dragPointerId !== null && e.pointerId !== dragPointerId)) return;
+        const ratio = ratioFromEvent(e);
+        applyVisual(ratio);
+        applyTier(ratio * maxTier);
+      };
+      const finishDrag = e => {
+        if (!dragging || (dragPointerId !== null && e.pointerId !== dragPointerId)) return;
+        dragging = false;
+        sampleRoot.setAttribute('data-dragging', 'false');
+        sampleRoot.releasePointerCapture?.(dragPointerId);
+        dragPointerId = null;
+        animateTo(currentTier / maxTier);
+      };
+      sampleRoot.onpointerup = finishDrag;
+      sampleRoot.onpointercancel = finishDrag;
+
+      sampleInput.onkeydown = e => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); selectTier(currentTier - 1, true); }
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); selectTier(currentTier + 1, true); }
+        else if (e.key === 'Home') { e.preventDefault(); selectTier(0, true); }
+        else if (e.key === 'End') { e.preventDefault(); selectTier(maxTier, true); }
+      };
+      tierButtons.forEach((btn, i) => {
+        btn.onclick = () => selectTier(i, true);
+      });
+      if (fastBtn) {
+        fastBtn.onclick = () => {
+          const next = sampleRoot.getAttribute('data-fast-mode') !== 'true';
+          sampleRoot.setAttribute('data-fast-mode', String(next));
+          fastBtn.setAttribute('aria-pressed', String(next));
+        };
+      }
+    }
+  }
   view.querySelector('#sidebar-style').onchange = e => save('sidebarStyle',e.target.value);
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
   function dispose() {
+    cancelSampleAnim();
     window.removeEventListener('storage',storage);
     releaseWebglGuard();
     for (const [target, entry] of decorations) remove(target,entry);
     for (const cleanup of sliders.values()) cleanup();
     sliders.clear();
     rootStyle.remove();
+    viewStyle.remove();
     probe.remove();
   }
   function attach() {
     syncPowerSliderGuard();
     document.head.append(rootStyle);
+    if (viewStyle.textContent) view.append(viewStyle);
     document.body.append(probe);
     try { paint(); } catch (err) { dispose(); throw err; }
     window.addEventListener('storage',storage);
