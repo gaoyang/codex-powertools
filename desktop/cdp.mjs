@@ -41,6 +41,7 @@ async function windowsActivePortCandidates(homeDir, env) {
   const candidates = [
     path.join(appData, 'Codex', 'DevToolsActivePort'),
     path.join(appData, 'ChatGPT', 'DevToolsActivePort'),
+    path.join(appData, 'OpenAI', 'Codex', 'DevToolsActivePort'),
     path.join(localAppData, 'Codex', 'DevToolsActivePort'),
     path.join(localAppData, 'ChatGPT', 'DevToolsActivePort'),
     path.join(localAppData, 'OpenAI', 'Codex', 'DevToolsActivePort'),
@@ -64,8 +65,10 @@ async function windowsActivePortCandidates(homeDir, env) {
       candidates.push(
         path.join(pkgDir, 'LocalCache', 'Roaming', 'Codex', 'DevToolsActivePort'),
         path.join(pkgDir, 'LocalCache', 'Roaming', 'ChatGPT', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalCache', 'Roaming', 'OpenAI', 'Codex', 'DevToolsActivePort'),
         path.join(pkgDir, 'LocalCache', 'Local', 'Codex', 'DevToolsActivePort'),
         path.join(pkgDir, 'LocalCache', 'Local', 'ChatGPT', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalCache', 'Local', 'OpenAI', 'Codex', 'DevToolsActivePort'),
         path.join(pkgDir, 'LocalState', 'Codex', 'DevToolsActivePort'),
         path.join(pkgDir, 'LocalState', 'DevToolsActivePort')
       );

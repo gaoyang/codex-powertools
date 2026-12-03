@@ -173,7 +173,7 @@ export function findWindowsCodexProcesses(rawInput, target = null, nowMs = Date.
     if (isLikelyWindowsCliProcess(executablePath, command)) continue;
     if (!matchesWindowsTarget({ name, executablePath, commandLine: command }, target)) continue;
 
-    const portMatch = command.match(/(?:^|\s)--remote-debugging-port(?:=|\s)(\d+)(?:\s|$)/i);
+    const portMatch = command.match(/(?:^|[\s"])--remote-debugging-port(?:=|\s)(\d+)(?:[\s"]|$)/i);
     const creationMs = parseCreationMs(row.creationMs ?? row.CreationDate);
     const elapsedSeconds = Number.isFinite(creationMs)
       ? Math.max(0, Math.floor((nowMs - creationMs) / 1000))
@@ -252,6 +252,10 @@ foreach ($pkg in $pkgs) {
   if ($app -and $app.Extensions -and $app.Extensions.Extension) {
     foreach ($ext in @($app.Extensions.Extension)) {
       if ($ext.Category -eq 'windows.appExecutionAlias' -and $ext.AppExecutionAlias -and $ext.AppExecutionAlias.ExecutionAlias) {
+        $extExe = if ($ext.Executable) { [string]$ext.Executable } else { '' }
+        if ($extExe -and $relExe -and ($extExe.Replace('/', '\').TrimStart('\') -ine $relExe.Replace('/', '\').TrimStart('\'))) {
+          continue
+        }
         $aliasNode = @($ext.AppExecutionAlias.ExecutionAlias) | Select-Object -First 1
         if ($aliasNode -and $aliasNode.Alias) { $alias = [string]$aliasNode.Alias; break }
       }
@@ -517,7 +521,54 @@ export async function listWindowsCodexProcesses(target = null, { queryClient } =
   return findWindowsCodexProcesses(stdout, target, Date.now());
 }
 
+async function spawnDetached(command, args, spawnImpl = spawn) {
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    let child;
+    try {
+      child = spawnImpl(command, args, {
+        detached: true,
+        stdio: 'ignore'
+      });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const onSpawn = () => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('error', onError);
+      child.unref?.();
+      resolve(child);
+    };
+    const onError = err => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('spawn', onSpawn);
+      reject(err);
+    };
+    child.once('spawn', onSpawn);
+    child.once('error', onError);
+  });
+}
+
+async function startProcessViaPowerShell(filePath, args, runPowerShellImpl = runPowerShell) {
+  await runPowerShellImpl(
+    "$ErrorActionPreference = 'Stop'; Start-Process -FilePath $env:PT_EXE -ArgumentList $env:PT_ARGS",
+    {
+      PT_EXE: filePath,
+      PT_ARGS: args.map(quoteWindowsArg).join(' ')
+    },
+    10000
+  );
+}
+
 export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', options = {}) {
+  const {
+    fileExistsImpl = fileExists,
+    spawnImpl = spawn,
+    runPowerShellImpl = runPowerShell
+  } = options;
   const target = (targetOrSpec && typeof targetOrSpec === 'object' && targetOrSpec.kind)
     ? targetOrSpec
     : await discoverWindowsCodexTarget(targetOrSpec, options);
@@ -530,19 +581,24 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
   ];
 
   if (target.kind === 'msix') {
-    if (target.executionAliasPath && await fileExists(target.executionAliasPath)) {
-      const child = spawn(target.executionAliasPath, cdpArgs, {
-        detached: true,
-        stdio: 'ignore'
-      });
-      child.unref();
-      return { method: 'alias', target };
+    if (target.executionAliasPath && await fileExistsImpl(target.executionAliasPath)) {
+      try {
+        await spawnDetached(target.executionAliasPath, cdpArgs, spawnImpl);
+        return { method: 'alias', target };
+      } catch {
+        // Node/libuv spawn can fail with EACCES/ENOENT on WindowsApps AppExecLink reparse points;
+        // ShellExecuteEx via Start-Process resolves AppExecutionAliases natively.
+        try {
+          await startProcessViaPowerShell(target.executionAliasPath, cdpArgs, runPowerShellImpl);
+          return { method: 'alias-shell', target };
+        } catch {}
+      }
     }
     const command = target.relativeExecutable || target.exeName || target.executablePath;
     if (target.packageFamilyName && command) {
       try {
-        await runPowerShell(
-          'Invoke-CommandInDesktopPackage -PackageFamilyName $env:PT_PFN -AppId $env:PT_APP_ID -Command $env:PT_CMD -Args $env:PT_ARGS',
+        await runPowerShellImpl(
+          "$ErrorActionPreference = 'Stop'; Invoke-CommandInDesktopPackage -PackageFamilyName $env:PT_PFN -AppId $env:PT_APP_ID -Command $env:PT_CMD -Args $env:PT_ARGS",
           {
             PT_PFN: target.packageFamilyName,
             PT_APP_ID: target.appId || 'App',
@@ -553,7 +609,7 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
         );
         return { method: 'desktop-package', target };
       } catch (err) {
-        if (!target.executablePath || !(await fileExists(target.executablePath))) {
+        if (!target.executablePath || !(await fileExistsImpl(target.executablePath))) {
           throw Error(`无法通过 MSIX 容器带调试参数启动 ${target.packageFamilyName}：${err.message}`);
         }
       }
@@ -563,31 +619,65 @@ export async function launchWindowsCodexWithCdp(targetOrSpec, port = '0', option
   if (!target.executablePath) {
     throw Error('无法确定 Codex 桌面端可执行文件路径。');
   }
-  const child = spawn(target.executablePath, cdpArgs, {
-    detached: true,
-    stdio: 'ignore'
-  });
-  child.unref();
-  return { method: 'exe', target };
+  try {
+    await spawnDetached(target.executablePath, cdpArgs, spawnImpl);
+    return { method: 'exe', target };
+  } catch {
+    await startProcessViaPowerShell(target.executablePath, cdpArgs, runPowerShellImpl);
+    return { method: 'exe-shell', target };
+  }
 }
 
 export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0', options = {}) {
-  // Send WM_CLOSE via taskkill without /F so Electron shuts down gracefully.
+  const {
+    execFileImpl = execFileAsync,
+    isAliveImpl = isProcessAlive,
+    killImpl = (targetPid, signal) => process.kill(targetPid, signal),
+    delayImpl = delay,
+    launchImpl = launchWindowsCodexWithCdp,
+    graceTimeoutMs = 1500,
+    forceTimeoutMs = 3500
+  } = options;
+
+  // 1. Try graceful WM_CLOSE via taskkill without /F first.
+  //    During early startup (before a top-level window exists) taskkill without /F fails immediately,
+  //    and apps that hide to system tray on close will ignore WM_CLOSE.
+  let gracefulSent = false;
   try {
-    await execFileAsync('taskkill.exe', ['/PID', String(pid)], { windowsHide: true });
+    await execFileImpl('taskkill.exe', ['/PID', String(pid)], { windowsHide: true });
+    gracefulSent = true;
   } catch {
-    if (isProcessAlive(pid)) {
-      // Ignore transient taskkill errors only if the process actually exits during the grace window.
+    gracefulSent = false;
+  }
+
+  if (gracefulSent && isAliveImpl(pid)) {
+    const graceDeadline = Date.now() + graceTimeoutMs;
+    while (Date.now() < graceDeadline) {
+      if (!isAliveImpl(pid)) break;
+      await delayImpl(150);
     }
   }
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    if (!isProcessAlive(pid)) break;
-    await delay(150);
+
+  // 2. If still running (no window yet, or close-to-tray ignored WM_CLOSE),
+  //    force-terminate the process tree so Electron helpers release profile locks.
+  if (isAliveImpl(pid)) {
+    try {
+      await execFileImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+    } catch {
+      if (isAliveImpl(pid)) {
+        try { killImpl(pid, 'SIGKILL'); } catch {}
+      }
+    }
+    const forceDeadline = Date.now() + forceTimeoutMs;
+    while (Date.now() < forceDeadline) {
+      if (!isAliveImpl(pid)) break;
+      await delayImpl(150);
+    }
   }
-  if (isProcessAlive(pid)) return false;
-  await delay(250);
-  await launchWindowsCodexWithCdp(targetOrSpec, port, options);
+
+  if (isAliveImpl(pid)) return false;
+  await delayImpl(350);
+  await launchImpl(targetOrSpec, port, options);
   return true;
 }
 
