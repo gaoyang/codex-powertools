@@ -5,10 +5,11 @@
 ## 核心原则
 
 1. **零第三方依赖**：项目只使用 Node.js 标准库，**不需要运行 `npm install`**。
-2. **源码与运行目录**：建议保留 `~/.codex-powertools` 作为维护用源码目录。安装器将固定启动器与各版本运行文件复制到 `~/Library/Application Support/Codex Powertools/`。
-3. **不触碰用户数据**：不要修改、移动或清理 `~/.codex` 中的会话日志、配置与登录状态。
-4. **默认不强行重启客户端**：除非用户明确要求立即重启，否则执行 `npm run setup` 时**不要**附带 `--relaunch`，避免打断正在进行的对话。
-5. **卸载命令注意**：卸载脚本是 `npm run uninstall`，不要运行 `npm uninstall`。
+2. **按正式版标签安装**：`main` 为日常开发集成主干。首次安装不要直接停留在 `main`，应先切换到最新正式稳定版本标签（`vX.Y.Z`，跳过 `-alpha` / `-beta` / `-rc` 等预发布标签）后再执行 `npm run setup`。
+3. **源码与运行目录**：建议保留 `~/.codex-powertools` 作为维护用源码目录。安装器将固定启动器与各版本运行文件复制到 `~/Library/Application Support/Codex Powertools/`。
+4. **不触碰用户数据**：不要修改、移动或清理 `~/.codex` 中的会话日志、配置与登录状态。
+5. **默认不强行重启客户端**：除非用户明确要求立即重启，否则执行 `npm run setup` 时**不要**附带 `--relaunch`，避免打断正在进行的对话。
+6. **卸载命令注意**：卸载脚本是 `npm run uninstall`，不要运行 `npm uninstall`。
 
 ## 1. 环境预检
 
@@ -29,11 +30,14 @@
 ```sh
 git clone https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
+LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+git checkout "$LATEST_TAG"
 npm run setup
 ```
 
+- 优先切换到最新正式稳定 GitHub Release 对应的 `vX.Y.Z` 标签；如果仓库中尚无正式标签，再先向用户确认是否直接从 `main` 安装。
 - 如果 `~/.codex-powertools` 已存在：
-  - 先检查 `git -C ~/.codex-powertools remote -v` 是否为 `codex-powertools` 仓库；若是，已安装的用户走下方更新流程，首次注册后台守护时继续运行 setup。
+  - 先检查 `git -C ~/.codex-powertools remote -v` 是否为 `codex-powertools` 仓库；若是，已安装的用户走下方更新流程，首次注册后台守护时在工作区干净的前提下先执行 `git fetch --tags origin` 并切换到最新正式标签，再运行 `npm run setup`。
   - 若是无关目录，不要覆盖，先询问用户改用其他目录。
 - 常用可选参数（按需传递）：
   - `-- --app /path/to/App.app`：指定非默认应用路径。
@@ -52,7 +56,7 @@ npm test
 ```
 
 向用户汇报时至少包含：
-- 安装目录与当前提交版本（`git rev-parse --short HEAD`）
+- 安装目录与当前版本（`git describe --tags --exact-match 2>/dev/null || git rev-parse --short HEAD`，并可附 `git rev-parse --short HEAD`）
 - 后台守护运行状态与 plist 路径（`~/Library/LaunchAgents/com.codex-powertools.agent.plist`）
 - 当前 Codex 进程状态与调试端口状态
 - **重启提醒**：如果 `npm run status` 显示 Codex 已在运行且为「未启用 CDP」，提醒用户「退出并重新打开一次 Codex 桌面端即可生效」（或在没有进行中对话时手动运行 `npm run setup -- --relaunch`）。
@@ -61,7 +65,7 @@ npm test
 
 打开 Powertools「设置 → 软件更新」，检查更新并按提示下载、应用。常规版本只重新挂载 Powertools。若提示重启 Codex，由用户决定时机。升级后通过 `npm run status` 核对生效版本。维护者发布方式见[发布指南](RELEASE.md)。
 
-需要从指定源码重新安装时，在工作区干净的前提下获取目标提交，保留 plist 中自定义的 `--app`、`--port`、`--home` 参数并运行 `npm run setup`。此操作将活动版本切换为当前源码版本。
+需要从指定源码重新安装时，在工作区干净的前提下执行 `git fetch --tags origin` 并切换到目标正式标签（或用户指定的提交），保留 plist 中自定义的 `--app`、`--port`、`--home` 参数并运行 `npm run setup`。此操作将活动版本切换为当前源码版本。
 
 ## 5. 卸载
 

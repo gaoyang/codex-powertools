@@ -67,7 +67,8 @@ https://github.com/gaoyang/codex-powertools
 
 请按以下步骤执行：
 1. 先阅读 README.md 和 docs/INSTALL_AGENT.md。
-2. 将仓库克隆到固定目录（默认 ~/.codex-powertools，不要放在临时目录）。
+2. 将仓库克隆到固定目录（默认 ~/.codex-powertools，不要放在临时目录），
+   并切换到最新正式稳定版本标签（vX.Y.Z，不要直接基于 main 分支安装）。
 3. 检查本机 Node.js 版本（需 >= 22），再运行 npm run setup 完成安装。
 4. 不要修改或清理我现有的 Codex 会话和配置，
    也不要强制关闭当前正在运行的 Codex / ChatGPT 桌面端。
@@ -79,10 +80,10 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ### 方式二：手动在终端安装（macOS 无感守护）
 
-将仓库克隆到固定目录并运行一次安装命令，即可注册后台 `LaunchAgent` 守护进程（无需 `npm install`）：
+按最新正式稳定版本标签（当前为 `v0.1.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台 `LaunchAgent` 守护进程（无需 `npm install`）：
 
 ```sh
-git clone https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```

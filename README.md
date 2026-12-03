@@ -68,7 +68,8 @@ https://github.com/gaoyang/codex-powertools
 Follow these steps:
 1. Read README.md and docs/INSTALL_AGENT.md first.
 2. Clone the repo to a permanent directory
-   (default ~/.codex-powertools; do not use a temp directory).
+   (default ~/.codex-powertools; do not use a temp directory)
+   and check out the latest stable release tag (vX.Y.Z; do not install directly from main).
 3. Verify Node.js >= 22, then run `npm run setup`.
 4. Do not modify or clear my existing Codex sessions or config,
    and do not force-quit a running Codex / ChatGPT desktop app.
@@ -80,10 +81,10 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 
 ### Option 2: Manual Terminal Setup (macOS Background Daemon)
 
-Clone the repository to a permanent location and run setup once to register a background `LaunchAgent` (no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register a background `LaunchAgent` (no `npm install` needed):
 
 ```sh
-git clone https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
