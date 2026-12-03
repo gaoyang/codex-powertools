@@ -4,6 +4,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createSidebarMounter } from './mount-sidebar.mjs';
+import {
+  createWindowsProcessQueryClient,
+  describeWindowsTarget,
+  discoverWindowsCodexTarget,
+  launchWindowsCodexWithCdp,
+  listWindowsCodexProcesses,
+  normalizeWindowsPath,
+  relaunchWindowsCodexProcess
+} from './win32.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -71,9 +80,15 @@ export function decideDaemonAction(processes, state, options = {}) {
   return { action: 'relaunch', pid: plain.pid };
 }
 
-export async function listCodexProcesses(appPath = DEFAULT_APP_PATH) {
+export async function listCodexProcesses(appPath = process.platform === 'darwin' ? DEFAULT_APP_PATH : undefined, options = {}) {
+  if (process.platform === 'win32') {
+    const target = (appPath && typeof appPath === 'object' && appPath.kind)
+      ? appPath
+      : (appPath ? await discoverWindowsCodexTarget(appPath) : null);
+    return listWindowsCodexProcesses(target, options);
+  }
   const { stdout } = await execFileAsync('/bin/ps', ['-axo', 'pid=,etime=,command='], { maxBuffer: 4 * 1024 * 1024 });
-  return findCodexProcesses(stdout, appPath);
+  return findCodexProcesses(stdout, appPath ?? DEFAULT_APP_PATH);
 }
 
 function isProcessAlive(pid) {
@@ -85,9 +100,13 @@ function isProcessAlive(pid) {
   }
 }
 
-export async function launchCodexWithCdp(appPath = DEFAULT_APP_PATH, port = DEFAULT_CDP_PORT) {
+export async function launchCodexWithCdp(appPath = process.platform === 'darwin' ? DEFAULT_APP_PATH : undefined, port = DEFAULT_CDP_PORT) {
+  if (process.platform === 'win32') {
+    await launchWindowsCodexWithCdp(appPath, port);
+    return;
+  }
   await execFileAsync('/usr/bin/open', [
-    '-a', appPath,
+    '-a', appPath ?? DEFAULT_APP_PATH,
     '--args',
     '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=' + String(port)
@@ -100,7 +119,10 @@ export function pruneTrackedPids(state, processes) {
   for (const pid of state.handledPids) if (!active.has(pid)) state.handledPids.delete(pid);
 }
 
-export async function relaunchCodexProcess(pid, appPath = DEFAULT_APP_PATH, port = DEFAULT_CDP_PORT) {
+export async function relaunchCodexProcess(pid, appPath = process.platform === 'darwin' ? DEFAULT_APP_PATH : undefined, port = DEFAULT_CDP_PORT) {
+  if (process.platform === 'win32') {
+    return relaunchWindowsCodexProcess(pid, appPath, port);
+  }
   try {
     process.kill(pid, 'SIGTERM');
   } catch (err) {
@@ -113,7 +135,7 @@ export async function relaunchCodexProcess(pid, appPath = DEFAULT_APP_PATH, port
   }
   if (isProcessAlive(pid)) return false;
   await delay(200);
-  await launchCodexWithCdp(appPath, port);
+  await launchCodexWithCdp(appPath ?? DEFAULT_APP_PATH, port);
   return true;
 }
 
@@ -122,14 +144,23 @@ function log(message) {
 }
 
 export async function runDaemon(options = {}) {
-  if (process.platform !== 'darwin') {
-    throw Error('无感后台守护模式目前仅支持 macOS。');
+  const isMac = process.platform === 'darwin';
+  const isWin = process.platform === 'win32';
+  if (!isMac && !isWin) {
+    throw Error('无感后台守护模式目前支持 macOS 与 Windows。');
   }
-  const appPath = options.app ? path.resolve(options.app) : DEFAULT_APP_PATH;
   const cdpPort = options.port ?? DEFAULT_CDP_PORT;
   if (!/^\d+$/.test(String(cdpPort)) || Number(cdpPort) < 0 || Number(cdpPort) > 65535) {
     throw Error('--port 必须是 0 到 65535 之间的整数（0 表示自动分配随机空闲端口）。');
   }
+
+  const macAppPath = isMac ? (options.app ? path.resolve(options.app) : DEFAULT_APP_PATH) : undefined;
+  let winTarget = isWin ? await discoverWindowsCodexTarget(options.app) : null;
+  const winQueryClient = isWin ? createWindowsProcessQueryClient() : null;
+
+  const listProcesses = () => isWin
+    ? listWindowsCodexProcesses(winTarget, { queryClient: winQueryClient })
+    : listCodexProcesses(macAppPath);
 
   const mountOnce = await createSidebarMounter({ home: options.home, cache: true, updates: options.updates });
   mountOnce.warmup();
@@ -140,7 +171,7 @@ export async function runDaemon(options = {}) {
   };
 
   // Snapshot already-running plain Codex instances at startup so we never interrupt active chats.
-  for (const proc of await listCodexProcesses(appPath)) {
+  for (const proc of await listProcesses()) {
     if (!proc.hasCdp) state.ignoredPids.add(proc.pid);
   }
 
@@ -157,13 +188,14 @@ export async function runDaemon(options = {}) {
     }
   };
 
-  setStatus(`Codex Powertools 守护已启动（目标应用：${appPath}，端口模式：${cdpPort === '0' ? '自动随机' : cdpPort}）`);
+  const targetLabel = isWin ? describeWindowsTarget(winTarget) : macAppPath;
+  setStatus(`Codex Powertools 守护已启动（目标应用：${targetLabel}，端口模式：${cdpPort === '0' ? '自动随机' : cdpPort}）`);
 
   try {
     while (running) {
-      let interval = 1000;
+      let interval = isWin ? 1500 : 1000;
       try {
-        const processes = await listCodexProcesses(appPath);
+        const processes = await listProcesses();
         pruneTrackedPids(state, processes);
         const decision = decideDaemonAction(processes, state, { now: Date.now() });
 
@@ -179,7 +211,21 @@ export async function runDaemon(options = {}) {
           state.handledPids.add(decision.pid);
           state.lastRelaunchAt = Date.now();
           setStatus(`检测到新启动的 Codex（PID ${decision.pid}），正在无感启用调试端口`);
-          const ok = await relaunchCodexProcess(decision.pid, appPath, cdpPort);
+          let ok;
+          if (isWin) {
+            const matched = processes.find(proc => proc.pid === decision.pid);
+            if (!winTarget || (matched?.executablePath && winTarget.executablePath
+              && normalizeWindowsPath(matched.executablePath) !== normalizeWindowsPath(winTarget.executablePath))) {
+              const refreshed = await discoverWindowsCodexTarget(options.app);
+              if (refreshed) winTarget = refreshed;
+            }
+            const relaunchTarget = winTarget ?? (matched?.executablePath
+              ? { kind: 'exe', executablePath: matched.executablePath, exeName: path.basename(matched.executablePath) }
+              : options.app);
+            ok = await relaunchWindowsCodexProcess(decision.pid, relaunchTarget, cdpPort);
+          } else {
+            ok = await relaunchCodexProcess(decision.pid, macAppPath, cdpPort);
+          }
           if (!ok) {
             state.ignoredPids.add(decision.pid);
             setStatus(`等待 Codex（PID ${decision.pid}）退出超时，已跳过本次自动重启`);
@@ -208,6 +254,7 @@ export async function runDaemon(options = {}) {
       if (running) await delay(interval);
     }
   } finally {
+    winQueryClient?.close();
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
   }
@@ -224,7 +271,14 @@ async function main() {
   await runDaemon(values);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  const left = path.resolve(process.argv[1]);
+  const right = fileURLToPath(import.meta.url);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+if (isEntryPoint()) {
   main().catch(err => {
     console.error(err.message);
     process.exitCode = 1;

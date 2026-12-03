@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -35,11 +35,68 @@ async function updatePage(url, expression) {
   }
 }
 
-export async function readActivePorts(homeDir = homedir()) {
+async function windowsActivePortCandidates(homeDir, env) {
+  const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+  const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local');
   const candidates = [
-    path.join(homeDir, 'Library/Application Support/Codex/DevToolsActivePort'),
-    path.join(homeDir, 'Library/Application Support/ChatGPT/DevToolsActivePort')
+    path.join(appData, 'Codex', 'DevToolsActivePort'),
+    path.join(appData, 'ChatGPT', 'DevToolsActivePort'),
+    path.join(localAppData, 'Codex', 'DevToolsActivePort'),
+    path.join(localAppData, 'ChatGPT', 'DevToolsActivePort'),
+    path.join(localAppData, 'OpenAI', 'Codex', 'DevToolsActivePort'),
+    path.join(localAppData, 'OpenAI', 'ChatGPT', 'DevToolsActivePort')
   ];
+
+  // MSIX / Store packaged apps redirect Roaming/Local AppData under LocalCache inside Packages.
+  const packagesRoot = path.join(localAppData, 'Packages');
+  try {
+    const entries = await readdir(packagesRoot, { withFileTypes: true });
+    const packageDirs = entries
+      .filter(entry => entry.isDirectory() && /^OpenAI\.(?:Codex|ChatGPT)/i.test(entry.name))
+      .map(entry => entry.name)
+      .sort((a, b) => {
+        const aCodex = /^OpenAI\.Codex/i.test(a) ? 0 : 1;
+        const bCodex = /^OpenAI\.Codex/i.test(b) ? 0 : 1;
+        return aCodex - bCodex || a.localeCompare(b);
+      });
+    for (const dirName of packageDirs) {
+      const pkgDir = path.join(packagesRoot, dirName);
+      candidates.push(
+        path.join(pkgDir, 'LocalCache', 'Roaming', 'Codex', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalCache', 'Roaming', 'ChatGPT', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalCache', 'Local', 'Codex', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalCache', 'Local', 'ChatGPT', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalState', 'Codex', 'DevToolsActivePort'),
+        path.join(pkgDir, 'LocalState', 'DevToolsActivePort')
+      );
+    }
+  } catch {}
+
+  return candidates;
+}
+
+export async function activePortCandidates(homeDir = homedir(), {
+  platform = process.platform,
+  env = process.env
+} = {}) {
+  if (platform === 'win32') {
+    return windowsActivePortCandidates(homeDir, env);
+  }
+  if (platform === 'darwin') {
+    return [
+      path.join(homeDir, 'Library/Application Support/Codex/DevToolsActivePort'),
+      path.join(homeDir, 'Library/Application Support/ChatGPT/DevToolsActivePort')
+    ];
+  }
+  const configHome = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+  return [
+    path.join(configHome, 'Codex', 'DevToolsActivePort'),
+    path.join(configHome, 'ChatGPT', 'DevToolsActivePort')
+  ];
+}
+
+export async function readActivePorts(homeDir = homedir(), options = {}) {
+  const candidates = await activePortCandidates(homeDir, options);
   const found = [];
   for (const [priority, file] of candidates.entries()) {
     try {
@@ -54,8 +111,8 @@ export async function readActivePorts(homeDir = homedir()) {
   return [...new Set(found.map(item => item.port))];
 }
 
-export async function readActivePort(homeDir = homedir()) {
-  return (await readActivePorts(homeDir))[0];
+export async function readActivePort(homeDir = homedir(), options = {}) {
+  return (await readActivePorts(homeDir, options))[0];
 }
 
 export async function listCodexTargets(port, fetchImpl = fetch) {
@@ -71,8 +128,13 @@ export async function listCodexTargets(port, fetchImpl = fetch) {
   return { host, targets };
 }
 
-export async function resolveCodexEndpoint(port, { homeDir = homedir(), fetchImpl = fetch } = {}) {
-  const ports = port === undefined ? await readActivePorts(homeDir) : [port];
+export async function resolveCodexEndpoint(port, {
+  homeDir = homedir(),
+  fetchImpl = fetch,
+  platform = process.platform,
+  env = process.env
+} = {}) {
+  const ports = port === undefined ? await readActivePorts(homeDir, { platform, env }) : [port];
   if (!ports.length) throw Error('没有找到默认配置的 CDP 端口。启动调试实例或用 --port 指定其端口。');
   let lastError;
   for (const candidate of ports) {

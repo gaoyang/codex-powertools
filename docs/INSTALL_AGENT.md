@@ -6,7 +6,7 @@
 
 1. **零第三方依赖**：项目只使用 Node.js 标准库，**不需要运行 `npm install`**。
 2. **按正式版标签安装**：`main` 为日常开发集成主干。首次安装不要直接停留在 `main`，应先切换到最新正式稳定版本标签（`vX.Y.Z`，跳过 `-alpha` / `-beta` / `-rc` 等预发布标签）后再执行 `npm run setup`。
-3. **源码与运行目录**：建议保留 `~/.codex-powertools` 作为维护用源码目录。安装器将固定启动器与各版本运行文件复制到 `~/Library/Application Support/Codex Powertools/`。
+3. **源码与运行目录**：建议保留 `~/.codex-powertools`（Windows 可用 `%USERPROFILE%\.codex-powertools`）作为维护用源码目录。安装器将固定启动器与各版本运行文件复制到 `~/Library/Application Support/Codex Powertools/`（macOS）或 `%LOCALAPPDATA%\Codex Powertools\`（Windows）。
 4. **不触碰用户数据**：不要修改、移动或清理 `~/.codex` 中的会话日志、配置与登录状态。
 5. **默认不强行重启客户端**：除非用户明确要求立即重启，否则执行 `npm run setup` 时**不要**附带 `--relaunch`，避免打断正在进行的对话。
 6. **卸载命令注意**：卸载脚本是 `npm run uninstall`，不要运行 `npm uninstall`。
@@ -17,15 +17,16 @@
 
 1. **操作系统**：
    - macOS（`darwin`）：支持 `npm run setup` 注册无感后台 `LaunchAgent` 守护进程。
-   - Windows / Linux：暂不支持 `npm run setup` 无感守护；若用户在非 macOS 平台，克隆到固定目录后告知用户手动开启客户端 CDP 端口，再运行 `npm run desktop -- --port 9222`。
+   - Windows（`win32`）：支持 `npm run setup` 注册当前用户级计划任务（`CodexPowertoolsAgent`）与无窗口后台守护进程，自动适配 MSIX（Microsoft Store）与常规 `.exe` 安装。
+   - Linux：暂不支持 `npm run setup` 无感守护；克隆到固定目录后告知用户手动开启客户端 CDP 端口，再运行 `npm run desktop -- --port 9222`。
 2. **Node.js 版本**：
    - 运行 `node -v`，要求 **Node.js 22 或更高版本**（如需解析 `.jsonl.zst` 压缩历史，建议 22.15+ 或 24+）。
    - 如果本机未安装或版本低于 22，停止安装并提示用户先升级 Node.js。
-3. **目标桌面应用路径（macOS）**：
-   - 默认路径为 `/Applications/ChatGPT.app`。
-   - 如果该路径不存在，检查 `~/Applications/ChatGPT.app` 或 `/Applications/Codex.app`，或向用户确认实际 `.app` 路径，并在安装时通过 `-- --app <绝对路径>` 传入。
+3. **目标桌面应用路径**：
+   - **macOS**：默认路径为 `/Applications/ChatGPT.app`。若不存在，检查 `~/Applications/ChatGPT.app` 或 `/Applications/Codex.app`，并通过 `-- --app <绝对路径>` 传入。
+   - **Windows**：默认自动检测 MSIX 包（优先 `OpenAI.Codex*`，其次 `OpenAI.ChatGPT*`）或常见 `.exe` 安装目录；若未自动识别，向用户确认 `.exe` 路径或 MSIX 包名并通过 `-- --app <路径或包名>` 传入。
 
-## 2. 首次安装（macOS）
+## 2. 首次安装（macOS / Windows）
 
 ```sh
 git clone https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
@@ -57,7 +58,7 @@ npm test
 
 向用户汇报时至少包含：
 - 安装目录与当前版本（`git describe --tags --exact-match 2>/dev/null || git rev-parse --short HEAD`，并可附 `git rev-parse --short HEAD`）
-- 后台守护运行状态与 plist 路径（`~/Library/LaunchAgents/com.codex-powertools.agent.plist`）
+- 后台守护运行状态与配置路径（macOS 为 `~/Library/LaunchAgents/com.codex-powertools.agent.plist`，Windows 为计划任务 `CodexPowertoolsAgent` 与 `%LOCALAPPDATA%\Codex Powertools\agent-task.xml`）
 - 当前 Codex 进程状态与调试端口状态
 - **重启提醒**：如果 `npm run status` 显示 Codex 已在运行且为「未启用 CDP」，提醒用户「退出并重新打开一次 Codex 桌面端即可生效」（或在没有进行中对话时手动运行 `npm run setup -- --relaunch`）。
 

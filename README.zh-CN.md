@@ -52,10 +52,10 @@
 ## 快速开始
 
 - **环境要求**：Node.js 22 或更高版本（读取 `.jsonl.zst` 压缩历史建议 22.15+ 或 24+）。
-- **平台支持**：无感后台守护（`npm run setup`）与独立预览窗口（`npm run desktop:preview`）目前面向 macOS。
+- **平台支持**：无感后台守护（`npm run setup`）支持 **macOS**（`LaunchAgent`）与 **Windows**（计划任务 + 后台隐藏守护，自动适配 MSIX / `.exe` 安装）；独立预览窗口（`npm run desktop:preview`）目前面向 macOS。
 
 > [!NOTE]
-> **Windows 平台备注**：Windows 平台暂时还未充分测试，目前暂不支持无感后台守护，可能需要手动以调试端口启动桌面客户端（例如添加 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` 参数），再运行 `npm run desktop -- --port 9222` 进行挂载（Linux 平台同理）。
+> **Windows / Linux 备注**：Windows 无感后台守护已实现（自动发现 MSIX `OpenAI.Codex` / `OpenAI.ChatGPT` 包与常规 `.exe` 安装、以及 `%APPDATA%` / MSIX 虚拟化路径下的 `DevToolsActivePort`），但尚待更多 Windows 真机环境验证；如遇特殊打包或回环限制，仍可手动加 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` 启动客户端后运行 `npm run desktop -- --port 9222`（Linux 平台同理）。
 
 ### 方式一：让 Agent 帮你安装（推荐）
 
@@ -78,9 +78,9 @@ https://github.com/gaoyang/codex-powertools
 
 Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
-### 方式二：手动在终端安装（macOS 无感守护）
+### 方式二：手动在终端安装（macOS / Windows 无感守护）
 
-按最新正式稳定版本标签（当前为 `v0.1.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台 `LaunchAgent` 守护进程（无需 `npm install`）：
+按最新正式稳定版本标签（当前为 `v0.1.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台守护进程（macOS 使用 `LaunchAgent`，Windows 使用当前用户级计划任务 + 无窗口后台守护，均无需管理员权限，也无需 `npm install`）：
 
 ```sh
 git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
@@ -88,13 +88,17 @@ cd ~/.codex-powertools
 npm run setup
 ```
 
-运行文件安装在 `~/Library/Application Support/Codex Powertools/`。源码目录可用于查看状态、卸载和开发。
+运行文件安装在：
+- **macOS**：`~/Library/Application Support/Codex Powertools/`
+- **Windows**：`%LOCALAPPDATA%\Codex Powertools\`
 
-安装完成后**无需手动启动第二个应用或终端，也无需手动加调试端口**：以后直接像平时一样从 Spotlight / Dock 打开 Codex，后台守护会在启动瞬间自动为其开启本机回环随机 CDP 端口并挂载 Powertools。如果安装时 Codex 已经打开，可以退出重开一次，或运行 `npm run setup -- --relaunch` 立即重启生效。
+源码目录可用于查看状态、卸载和开发。
+
+安装完成后**无需手动启动第二个应用或终端，也无需手动加调试端口**：以后直接像平时一样从 Spotlight / Dock（macOS）或开始菜单 / 任务栏（Windows）打开 Codex，后台守护会在启动瞬间自动为其开启本机回环随机 CDP 端口并挂载 Powertools。如果安装时 Codex 已经打开，可以退出重开一次，或运行 `npm run setup -- --relaunch` 立即重启生效。
 
 常用选项（均通过 `--` 传递给安装脚本）：
 
-- `--app <路径>`：指定桌面端 `.app` 路径（默认 `/Applications/ChatGPT.app`）
+- `--app <路径或包名>`：macOS 默认 `/Applications/ChatGPT.app`；Windows 默认自动识别 MSIX 包（`OpenAI.Codex` / `OpenAI.ChatGPT`）或常规 `.exe`，也可手动传入 `.exe` 路径或 `msix:<PackageFamilyName>`
 - `--port <端口>`：固定 CDP 端口（默认 `0`，自动分配随机空闲端口）
 - `--home <目录>`：指定 Codex 日志目录（默认读取 `CODEX_HOME` 或 `~/.codex`）
 - `--relaunch`：若检测到已运行的普通实例，立即优雅重启并接入 CDP

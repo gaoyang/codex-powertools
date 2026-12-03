@@ -10,7 +10,7 @@ export async function start({ root, store, health }) {
   const { restartPid } = store.read();
   if (restartPid) {
     store.save({ restartPid: null });
-    const app = values.app ?? DEFAULT_APP_PATH;
+    const app = values.app ?? (process.platform === 'darwin' ? DEFAULT_APP_PATH : undefined);
     if ((await listCodexProcesses(app)).some(p => p.pid === restartPid)) {
       if (!await relaunchCodexProcess(restartPid, app, values.port)) throw Error('等待 Codex 退出超时');
     }

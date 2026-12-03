@@ -52,10 +52,10 @@ Click the dashboard icon in the left sidebar to open Codex Powertools (click aga
 ## Quick Start
 
 - **Requirements**: Node.js 22 or newer (22.15+ or 24+ recommended for reading `.jsonl.zst` compressed history).
-- **Platform Support**: Seamless background daemon (`npm run setup`) and standalone preview (`npm run desktop:preview`) currently target macOS.
+- **Platform Support**: Seamless background daemon (`npm run setup`) supports **macOS** (`LaunchAgent`) and **Windows** (user-level Task Scheduler + hidden supervisor, supporting MSIX and standard `.exe` installs); standalone preview (`npm run desktop:preview`) currently targets macOS.
 
 > [!NOTE]
-> **Windows Note**: Windows has not been thoroughly tested yet and does not currently support the seamless background daemon. You may need to launch the desktop client manually with a debug port (for example `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222`) and then attach with `npm run desktop -- --port 9222` (same for Linux).
+> **Windows / Linux Note**: The Windows seamless background daemon is implemented (auto-discovering MSIX `OpenAI.Codex` / `OpenAI.ChatGPT` packages or standard `.exe` installs, as well as `%APPDATA%` and MSIX-virtualized `DevToolsActivePort` files), though broader real-machine verification on Windows is still ongoing. As a fallback (and on Linux), you can still launch the client manually with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` and attach with `npm run desktop -- --port 9222`.
 
 ### Option 1: Let Your AI Agent Install It (Recommended)
 
@@ -79,9 +79,9 @@ Follow these steps:
 
 See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installation steps.
 
-### Option 2: Manual Terminal Setup (macOS Background Daemon)
+### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
 
-Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register a background `LaunchAgent` (no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level Task Scheduler + hidden supervisor on Windows; no admin rights and no `npm install` needed):
 
 ```sh
 git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
@@ -89,13 +89,17 @@ cd ~/.codex-powertools
 npm run setup
 ```
 
-Runtime files are installed to `~/Library/Application Support/Codex Powertools/`. Keep the cloned directory for status checks, uninstalling, and development.
+Runtime files are installed to:
+- **macOS**: `~/Library/Application Support/Codex Powertools/`
+- **Windows**: `%LOCALAPPDATA%\Codex Powertools\`
 
-Once installed, **you do not need to launch a second app, keep a terminal open, or pass debug flags manually**: open Codex normally from Spotlight or the Dock, and the background daemon automatically attaches Powertools over a random local loopback CDP port. If Codex is already open during setup, quit and reopen it once, or run `npm run setup -- --relaunch` to restart immediately.
+Keep the cloned directory for status checks, uninstalling, and development.
+
+Once installed, **you do not need to launch a second app, keep a terminal open, or pass debug flags manually**: open Codex normally from Spotlight/Dock (macOS) or the Start Menu/Taskbar (Windows), and the background daemon automatically attaches Powertools over a random local loopback CDP port. If Codex is already open during setup, quit and reopen it once, or run `npm run setup -- --relaunch` to restart immediately.
 
 Common options (passed after `--`):
 
-- `--app <path>`: Specify the desktop `.app` path (default `/Applications/ChatGPT.app`)
+- `--app <path-or-package>`: Defaults to `/Applications/ChatGPT.app` on macOS; on Windows auto-detects MSIX packages (`OpenAI.Codex` / `OpenAI.ChatGPT`) or standard `.exe` installs, or accepts an `.exe` path or `msix:<PackageFamilyName>`
 - `--port <port>`: Pin the CDP port (default `0`, assigns a random free port)
 - `--home <dir>`: Specify the Codex log directory (defaults to `CODEX_HOME` or `~/.codex`)
 - `--relaunch`: Gracefully restart a running non-CDP instance immediately
