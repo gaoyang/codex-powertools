@@ -19,6 +19,28 @@ async function get(url, limit, optional = false) {
   return Buffer.concat(chunks);
 }
 
+function parseNotes(body) {
+  if (typeof body !== 'string' || !body.trim()) return;
+  const sections = {};
+  let locale;
+  let fence;
+  for (const line of body.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    const heading = !fence && /^##\s+(中文更新说明|English Release Notes)\s*$/i.exec(line);
+    if (heading) {
+      locale = heading[1] === '中文更新说明' ? 'zh-CN' : 'en';
+      sections[locale] ??= [];
+      continue;
+    }
+    if (locale) sections[locale].push(line);
+    if (marker && !fence) fence = marker;
+    else if (marker && marker.startsWith(fence) && line.trim() === marker) fence = undefined;
+  }
+  if (!Object.keys(sections).length) return { default: body.trim() };
+  return Object.fromEntries(Object.entries(sections).map(([key, lines]) =>
+    [key, lines.join('\n').trim().replace(/(?:^|\n)(?:---|\* \* \*)$/, '').trim()]));
+}
+
 export function createUpdates({ root, store, version, restart, download = get, now = Date.now }) {
   const initial = store.read();
   let candidate = initial.available && newer(initial.available.version, version) ? initial.available : undefined;
@@ -36,6 +58,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
   async function check() {
     setStatus('正在检查更新…', 'checking');
     const bytes = await download(upstream + '/latest/download/release.json', 65536, true);
+    const previousCandidate = candidate;
     candidate = undefined;
     if (bytes) {
       const keyPath = path.join(root, 'release.pub');
@@ -48,7 +71,15 @@ export function createUpdates({ root, store, version, restart, download = get, n
       const trustedKey = key ?? await download('https://raw.githubusercontent.com/gaoyang/codex-powertools/HEAD/release.pub', 4096);
       const release = verifyRelease(JSON.parse(bytes), trustedKey);
       if (!key) await writeFile(keyPath, trustedKey, { flag: 'wx' });
-      if (newer(release.version, version)) candidate = release;
+      if (newer(release.version, version)) {
+        const tag = 'v' + release.version;
+        let localizedNotes = previousCandidate?.version === release.version ? previousCandidate.localizedNotes : undefined;
+        try {
+          const metadata = JSON.parse(await download('https://api.github.com/repos/gaoyang/codex-powertools/releases/tags/' + tag, 512 * 1024));
+          if (metadata.tag_name === tag) localizedNotes = parseNotes(metadata.body);
+        } catch { /* Keep the signed summary available when GitHub is unreachable. */ }
+        candidate = { ...release, localizedNotes };
+      }
     }
     store.save({ lastCheck: now(), available: candidate ?? null });
     nextCheck = now() + day;
@@ -78,7 +109,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
     const activeKey = s.previous ? 'validating' : messageKey;
     return { version, auto: s.auto !== false, busy, message: s.previous ? '等待新版挂载验证' : message,
       ...(activeKey ? { messageKey: activeKey } : {}),
-      target: release?.version, notes: release?.notes, size: release?.bytes, activation: release?.activation,
+      target: release?.version, notes: release?.notes, localizedNotes: (candidate?.version === release?.version ? candidate?.localizedNotes : undefined) ?? release?.localizedNotes, size: release?.bytes, activation: release?.activation,
       ready: Boolean(ready), deferred: Boolean(s.deferred), trial: Boolean(s.previous) };
   }
   async function action(command, target) {

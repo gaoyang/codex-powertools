@@ -185,9 +185,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const translatedMessage = i18n.translateUpdateMessage(info);
     $('#update-message').textContent = pendingUpdate ? t('settings.update.processing') : translatedMessage;
     const notesEl = $('#update-notes');
+    const localized = info.localizedNotes;
+    const notes = localized?.[i18n.locale] || localized?.default || info.notes || localized?.en || localized?.['zh-CN'] || '';
     if (notesEl) {
-      notesEl.hidden = !info.notes;
-      notesEl.textContent = info.notes || '';
+      notesEl.hidden = !notes;
+      notesEl.textContent = notes;
     }
     $('#update-auto').checked = info.auto;
     $('#update-auto').disabled = info.busy || info.trial;
@@ -201,7 +203,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const statusRow = $('#update-status-row');
     if (statusRow) {
       const hasAction = visible.download || visible.apply || visible.defer || visible.restart;
-      statusRow.hidden = !translatedMessage && !info.notes && !hasAction && !pendingUpdate;
+      statusRow.hidden = !translatedMessage && !notes && !hasAction && !pendingUpdate;
     }
     function queue(command) {
       pendingUpdate = { command, target: info.target };

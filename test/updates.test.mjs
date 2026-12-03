@@ -38,6 +38,9 @@ async function fixture(t, { activation = 'reload', worker = "export async functi
     addresses.push(url);
     if (url.endsWith('/release.pub')) return publicKey;
     if (url.endsWith('/release.json')) return Buffer.from(JSON.stringify(envelope));
+    if (url.endsWith('/releases/tags/v' + target)) return Buffer.from(JSON.stringify({
+      tag_name: 'v' + target, body: '## 中文更新说明\n更新内容\n---\n## English Release Notes\nChanges'
+    }));
     assert.ok(url.endsWith('/v' + target + '/powertools.json'));
     return payload;
   };
@@ -71,7 +74,8 @@ test('ask first persists and deferred restart waits until Codex exits', async t 
   const updates = f.make();
   await updates.action('check');
   assert.equal(updates.snapshot().ready, false);
-  assert.equal(f.addresses.length, 2);
+  assert.equal(f.addresses.length, 3);
+  assert.deepEqual(updates.snapshot().localizedNotes, { 'zh-CN': '更新内容', en: 'Changes' });
   await updates.action('download', f.target);
   await updates.action('apply', f.target);
   assert.equal(f.restarts, 0);

@@ -32,11 +32,21 @@ openssl pkey -in ~/powertools-release-private.pem -pubout -out release.pub
 3. 在待发布标签对应的干净工作区上运行打包命令。
 
    ```sh
-   npm run release:pack -- --key ~/powertools-release-private.pem --notes "本版更新说明"
+   npm run release:pack -- --key ~/powertools-release-private.pem
    ```
 
    默认 `--activation reload` 只切换 Powertools。确实需要重新启动 Codex 时指定 `--activation restart` 并在说明中写明原因。可通过 `--min-node 22.15.0` 指定更高的最低 Node.js 版本。
 4. 在 GitHub 上创建对应 `v<version>` 标签的草稿 Release，上传 `dist/release.json` 和 `dist/powertools.json`，确认附件完整后发布为最新稳定版本。前者包含签名、包大小与 SHA-256，后者包含运行文件。打包命令只生成本地文件。
+   在 Release 正文中用以下两个二级标题分别填写更新说明。新版客户端按当前界面语言显示对应章节。旧客户端若需要简短说明，打包时可选传入 `--notes`。
+
+   ```markdown
+   ## 中文更新说明
+   - 本版改动
+
+   ## English Release Notes
+   - Changes in this version
+   ```
+
 5. 从已安装的上一版本打开「设置 → 软件更新」，确认检查、下载、应用和新版本号。
 
 固定启动器读取 boot.json，在切换前记录上一版，验证新版挂载后提交。新版本须保持启动器协议 v1，即导出 desktop/managed.mjs 的 start 方法，报告等待、挂载中和已挂载状态。需要更换启动器协议或固定公钥时，使用新源码重新运行 setup。卸载会删除独立运行目录，保留源码和日志。
