@@ -49,8 +49,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       outline:2px solid var(--color-token-focus-border,#367ff5);outline-offset:2px
     }
     #codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
-    #codex-powertools-entry[data-update-ready]{position:relative}
-    #codex-powertools-entry[data-update-ready]::after{content:"";position:absolute;right:4px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa)}
+    #codex-powertools-entry .entry-icon{position:relative;display:inline-flex}
+    #codex-powertools-entry[data-update-ready] .entry-icon::after{content:"";position:absolute;right:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa);pointer-events:none}
     #codex-powertools-entry-tip{
       position:fixed;z-index:60;pointer-events:none;white-space:nowrap;
       background:var(--tooltip-background-color,light-dark(#1a1c1f,#fff));
@@ -111,7 +111,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     return svg;
   }
   const gauge = 'M4.1 17.7a9 9 0 1 1 15.8 0 M6.5 17.7h11 M12 13l4-5 M5.5 12h1.3 M12 5.5v1.3';
-  entry.append(glyph(gauge));
+  const entryIcon = document.createElement('span');
+  entryIcon.className = 'entry-icon';
+  entryIcon.append(glyph(gauge));
+  entry.append(entryIcon);
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
   let pendingUpdate, lastUpdate, currentUpdate;
