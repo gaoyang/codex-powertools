@@ -216,7 +216,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   }
   syncUpdates(payload.updates);
 
-  const formatTime = tVal => new Date(tVal).toLocaleString(i18n.intlLocale, { hour12: false });
+  const formatTime = value => i18n.locale === 'en' ? i18n.formatNumericDate(value)
+    : new Date(value).toLocaleString(i18n.intlLocale, { hour12: false });
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
   const localDate = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   const displayModel = m => (!m || m === '未知模型') ? t('common.unknownModel') : m;
@@ -359,20 +360,23 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     layout.style.setProperty('--columns', columns);
     const peak = Math.max(1, ...cells.map(c => c.tokens));
     renderedColumns = columns;
-    const tooltipTime = new Intl.DateTimeFormat(i18n.intlLocale, {
+    const english = i18n.locale === 'en';
+    const tooltipTime = english ? value => i18n.formatNumericDate(value, 'minute') : new Intl.DateTimeFormat(i18n.intlLocale, {
       month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
-    });
+    }).format;
     const { showDate, showTime } = heatRange;
-    const tickFormat = new Intl.DateTimeFormat(i18n.intlLocale, {
-      ...(showDate && { month:'numeric', day:'numeric' }),
-      ...(showTime && { hour:'2-digit', minute:'2-digit', hour12:false })
-    });
+    const tickFormat = english && showDate
+      ? value => i18n.formatNumericDate(value, showTime ? 'minute' : 'day')
+      : new Intl.DateTimeFormat(i18n.intlLocale, {
+        ...(showDate && { month:'numeric', day:'numeric' }),
+        ...(showTime && { hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
+      }).format;
     const tickColumns = showDate && showTime ? 6 : 3;
     let lastTick;
     cells.forEach((c, i) => {
       const button = add(calendar, 'button', '');
       button.type = 'button';
-      const interval = tooltipTime.format(c.start) + ' – ' + tooltipTime.format(c.end);
+      const interval = tooltipTime(c.start) + (english ? ' ~ ' : ' – ') + tooltipTime(c.end);
       const n = c.tokens;
       const level = n ? Math.ceil(Math.sqrt(n / peak) * (colors.length - 1)) : 0;
       button.style.setProperty('--cell', colors[level]);
@@ -384,7 +388,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.onpointerleave = button.onblur = hideHeatTip;
       const column = Math.floor(i / rows);
       if (i % (rows * tickColumns) === 0 && (i === 0 || columns - column >= tickColumns)) {
-        const tick = tickFormat.format(c.start);
+        const tick = tickFormat(c.start);
         if (tick !== lastTick) add(axis, 'small', tick).style.gridColumn = column + 1;
         lastTick = tick;
       }
@@ -434,7 +438,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const firstDate = '0001-01-01';
   let monthShown, rangeStart;
   function showDateMonth(year, month, focusDate) {
-    const dayLabel = new Intl.DateTimeFormat(i18n.intlLocale, { dateStyle: 'full' });
+    const english = i18n.locale === 'en';
+    const dayLabel = new Intl.DateTimeFormat(i18n.intlLocale, english ? { weekday: 'long' } : { dateStyle: 'full' });
     const latest = latestDate();
     const last = dayDate(latest);
     const lastYear = last.getFullYear();
@@ -468,7 +473,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       button.disabled = day < firstDate || day > latest;
       button.tabIndex = day === active ? 0 : -1;
       button.autofocus = day === active;
-      button.setAttribute('aria-label', dayLabel.format(date));
+      button.setAttribute('aria-label', english ? i18n.formatNumericDate(date, 'day') + ', ' + dayLabel.format(date) : dayLabel.format(date));
       button.setAttribute('aria-pressed', selected);
       button.toggleAttribute('data-outside', date.getMonth() !== month);
       button.toggleAttribute('data-in-range', selected);
@@ -524,11 +529,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   if (state?.period) $('#period').value = state.period;
   const formatDateRange = (start, end) => [start, end].map(date => date.replaceAll('-', '/')).join(' ~ ');
 
-  const formatRangeTime = timestamp => {
-    const date = new Date(timestamp);
-    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('/') + ' ' + date.toTimeString().slice(0, 8);
-  };
-
   function render() {
     const { periods, days, generatedAt, quota, activityEvents } = overviewReport();
     quotaOption.hidden = !periods.quotaWeek;
@@ -554,9 +554,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       dateTrigger.querySelector('span').textContent = label;
       dateTrigger.setAttribute('aria-label', t('overview.customDateAria', { range: label }));
     } else if (['rolling', 'quotaWeek'].includes(period)) {
-      $('#dates').textContent = i18n.locale === 'en'
-        ? formatRangeTime(start) + ' ~ ' + formatRangeTime(end)
-        : formatTime(start) + ' — ' + formatTime(end);
+      $('#dates').textContent = formatTime(start) + (i18n.locale === 'en' ? ' ~ ' : ' — ') + formatTime(end);
     } else {
       $('#dates').textContent = formatDateRange(localDate(new Date(start)), localDate(new Date(end - 1)));
     }

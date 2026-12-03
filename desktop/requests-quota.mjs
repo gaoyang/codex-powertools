@@ -15,9 +15,10 @@ export function installRecords(view, report, i18n) {
     if (loc === fmtLocale) return;
     fmtLocale = loc;
     number = new Intl.NumberFormat(loc);
-    datetime = new Intl.DateTimeFormat(loc, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    datetime = i18n?.locale === 'en' ? i18n.formatNumericDate : new Intl.DateTimeFormat(loc, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format;
   }
-  const fullDate = ms => new Date(ms).toLocaleString(intlLocale(), { hour12: false });
+  const fullDate = ms => i18n?.locale === 'en' ? i18n.formatNumericDate(ms)
+    : new Date(ms).toLocaleString(intlLocale(), { hour12: false });
   const displayModel = name => (!name || name === '未知模型') ? tr('common.unknownModel', '未知模型') : name;
   let page = 0;
   const pageSize = 50;
@@ -45,7 +46,7 @@ export function installRecords(view, report, i18n) {
     list.replaceChildren();
     for (const r of rows.slice(page*pageSize,(page+1)*pageSize)) {
       const row = el('tr');
-      const date = el('td',datetime.format(r.time));
+      const date = el('td',datetime(r.time));
       date.title = fullDate(r.time) + ' · ' + r.id;
       const modelCell = el('td', displayModel(r.model));
       const thread = report.threads[r.thread];

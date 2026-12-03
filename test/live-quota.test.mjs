@@ -263,7 +263,11 @@ test('installRecords formats live synced quota timestamps and updates limits wit
 
     i18n.setPreference('en');
     records.quotaSnapshot(liveSample);
-    assert.match(nodes['#quota-snapshot .sample-time'].textContent, /^Synced /);
+    assert.match(nodes['#quota-snapshot .sample-time'].textContent, /^Synced 2026\/12\/[23] \d{2}:\d{2}:\d{2}$/);
+    const midnight = new Date(2026, 0, 3, 0, 4, 5);
+    assert.equal(i18n.formatNumericDate(midnight), '2026/1/3 00:04:05');
+    assert.equal(i18n.formatNumericDate(midnight, 'minute'), '2026/1/3 00:04');
+    assert.equal(i18n.formatNumericDate(midnight, 'day'), '2026/1/3');
     i18n.dispose();
   });
 });

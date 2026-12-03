@@ -640,6 +640,12 @@ export function installI18n(messages, initialHostLocale) {
   }
 
   return {
+    formatNumericDate(value, precision = 'second') {
+      const date = new Date(value);
+      const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('/');
+      if (precision === 'day') return day;
+      return day + ' ' + date.toTimeString().slice(0, precision === 'minute' ? 5 : 8);
+    },
     get locale() { return currentLocale; },
     get intlLocale() { return currentLocale === 'zh-CN' ? 'zh-CN' : 'en-US'; },
     get preference() { return preference; },
