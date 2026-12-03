@@ -247,6 +247,9 @@ button:disabled {cursor:default}
 .setting-head,.option {justify-content:space-between}
 .setting-head:last-child {border-bottom:0}
 .setting-head small {display:block;margin-top:3px}
+#quota .setting-head > div {flex:1;min-width:0}
+#cycle-status {block-size:1lh;overflow:auto}
+@container (max-width:480px) { #cycle-status {block-size:2lh} }
 .setting-head select {flex:none}
 .setting-body {padding:0 18px}
 .setting-body .option {border-bottom:0;padding:13px 0}
@@ -374,7 +377,14 @@ input[type=search]:focus-visible {outline:0}
       <div class="pager"><output aria-live="polite"></output><button id="prev" data-i18n="requests.prevPage">上一页</button><button id="next" data-i18n="requests.nextPage">下一页</button></div>
     </article>
   </section>
-  <section id="quota" aria-label="额度快照" data-i18n-aria="quota.sectionAria" hidden><div class="items"></div></section>
+  <section id="quota" aria-label="额度快照" data-i18n-aria="quota.sectionAria" hidden>
+    <article class="setting"><div class="setting-head"><div>
+      <h2><label for="quota-cycle" data-i18n="cycle.title">自动开启下一轮 5 小时额度</label></h2>
+      <small data-i18n="cycle.desc">到期后使用当前订阅发送一次临时请求，会消耗少量额度。需保持桌面应用和 Powertools 运行。</small>
+      <small id="cycle-status" role="status"></small>
+    </div><input id="quota-cycle" class="switch" type="checkbox" role="switch" aria-describedby="cycle-status"></div></article>
+    <div class="items"></div>
+  </section>
   <section id="settings" aria-label="设置" data-i18n-aria="settings.sectionAria" hidden>
     <article class="setting" id="language-options">
       <div class="setting-head">

@@ -13,6 +13,7 @@ import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
 import { installAppearance } from './appearance.mjs';
 import { MESSAGES, installI18n, readCodexLocale } from './i18n.mjs';
+import { createCycleRunner } from './quota-cycle.mjs';
 import { installLiveQuota } from './live-quota.mjs';
 import { mountComposerBeam } from './composer-beam.mjs';
 import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
@@ -41,7 +42,7 @@ export function probeSidebar(expected) {
     && existing.currentGeneratedAt === expected.currentGeneratedAt;
   existing.syncLocale?.(expected.codexLocale);
   const action = existing.syncUpdates?.(expected.updates);
-  return { mounted: true, visible: existing.visible(), upToDate, action };
+  return { mounted: true, visible: existing.visible(), upToDate, action, cycle: existing.syncCycle?.(expected.cycleResult) };
 }
 
 export async function createSidebarMounter(values = {}) {
@@ -62,6 +63,8 @@ export async function createSidebarMounter(values = {}) {
   const currentCache = values.cache === false ? undefined : new Map();
   const home = values.home ?? defaultHome();
   const currentHome = values['preview-home'] ?? home;
+  const cycles = values.watch && !values.offline ? createCycleRunner(currentHome, values.app) : null;
+  const tickCycles = results => cycles?.tick(results.map(r => r.cycle));
   let report, currentReport;
   let refreshPromise;
   let lastMountedKey = '';
@@ -97,13 +100,14 @@ export async function createSidebarMounter(values = {}) {
         instance,
         generatedAt: report.generatedAt,
         currentGeneratedAt: currentReport.generatedAt,
+        cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
         codexLocale
       });
       for (const result of probe) {
         if (result.action) void values.updates?.action(result.action.command, result.action.target);
       }
-      if (probe.length && probe.every(r => r.upToDate)) return probe;
+      if (probe.length && probe.every(r => r.upToDate)) { tickCycles(probe); return probe; }
     }
     const payload = {
       instance,
@@ -116,12 +120,15 @@ export async function createSidebarMounter(values = {}) {
       ...(currentReport !== report ? { currentReport } : {}),
       updates: values.updates?.snapshot(),
       build: buildInfo,
+      cycleAvailable: Boolean(cycles),
+      cycleResult: cycles?.result,
       offline: values.offline
     };
     const results = await runPages(port, installSidebar, payload, helpers);
     for (const result of results) {
       if (result.action) void values.updates?.action(result.action.command, result.action.target);
     }
+    tickCycles(results);
     lastMountedKey = key;
     return results;
   }
@@ -137,7 +144,7 @@ export async function mountSidebar(values) {
   const mountOnce = await createSidebarMounter({ ...values, cache: Boolean(values.watch) });
   let status = '';
   do {
-    let interval = 30000;
+    let interval = 5000;
     try {
       const results = await mountOnce(values.port);
       const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';

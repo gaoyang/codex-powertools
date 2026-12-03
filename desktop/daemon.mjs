@@ -162,7 +162,7 @@ export async function runDaemon(options = {}) {
     ? listWindowsCodexProcesses(winTarget, { queryClient: winQueryClient })
     : listCodexProcesses(macAppPath);
 
-  const mountOnce = await createSidebarMounter({ home: options.home, cache: true, updates: options.updates });
+  const mountOnce = await createSidebarMounter({ home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),

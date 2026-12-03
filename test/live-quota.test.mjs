@@ -110,6 +110,7 @@ test('installLiveQuota is self-contained, discovers QueryClient, extracts active
       secondary: { used: 15, minutes: 10080, resetsAt: 1796801331 },
       live: true
     });
+    assert.deepEqual(live.cycleAccount(), { accountId: 'acct-active', userId: 'user-1', five: live.samples[0].primary });
     assert.equal(live.samples[1].limitId, 'code_review');
     assert.equal(live.samples[2].limitId, 'codex_extra');
     assert.equal(subscribers.size, 1);
@@ -140,6 +141,9 @@ test('installLiveQuota is self-contained, discovers QueryClient, extracts active
     assert.equal(events.length, 1);
     assert.equal(live.samples[0].at, '2026-12-02T14:27:00.000Z');
     assert.equal(live.samples[0].primary.used, 12);
+
+    queries[0].state.data = { accountId: 'unseen', userId: 'user-1' };
+    assert.equal(live.cycleAccount().five, undefined);
 
     live.dispose();
     assert.equal(subscribers.size, 0);

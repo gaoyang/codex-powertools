@@ -190,6 +190,22 @@ export function installLiveQuota(enabled = true) {
   sync(true);
 
   return {
+    cycleAccount() {
+      const queries = client?.getQueryCache()?.getAll() ?? [];
+      const info = queries.find(q => q.queryKey?.[0] === 'vscode' && q.queryKey[1] === 'account-info'
+        && q.state?.status === 'success')?.state.data;
+      if (!info?.accountId || !info?.userId) return null;
+      const query = queries.filter(q => {
+        const key = q.queryKey, data = q.state?.data;
+        return key?.[0] === 'rate-limit-status' && key[1] !== 'image-generation'
+          && q.state.status === 'success' && data
+          && (data.account_id ?? (key.includes(info.accountId) && info.accountId)) === info.accountId
+          && (data.user_id ?? (key.includes(info.userId) && info.userId)) === info.userId;
+      }).sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0];
+      const sample = toSample(query?.state.data.rate_limit, '', 'codex');
+      const five = [sample?.primary, sample?.secondary].find(w => w?.minutes === 300);
+      return { accountId: info.accountId, userId: info.userId, five };
+    },
     get samples() { return samples; },
     merge,
     extractFromQueries,

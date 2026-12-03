@@ -12,7 +12,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     previous.syncLocale?.(payload.codexLocale);
     previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
-    return { mounted: true, visible: previous.visible(), action };
+    return { mounted: true, visible: previous.visible(), cycle: previous.syncCycle(payload.cycleResult), action };
   }
   const reopen = previous?.isOpen();
   const state = previous?.state?.();
@@ -686,6 +686,49 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       subscribe: () => () => {},
       dispose() {}
     };
+  const cycleToggle = $('#quota-cycle');
+  const cycleStatus = $('#cycle-status');
+  let lastCycleResult = null;
+  function syncCycle(result) {
+    if (result) lastCycleResult = result;
+    const account = liveQuota.cycleAccount?.();
+    const key = account && 'powertools.quotaCycle.' + JSON.stringify([account.accountId, account.userId]);
+    const due = account?.five?.resetsAt;
+    let message = '';
+    let request;
+    try {
+      const setting = key && JSON.parse(localStorage.getItem(key));
+      cycleToggle.checked = Boolean(setting);
+      cycleToggle.disabled = !payload.cycleAvailable || !key || (!setting && !Number.isSafeInteger(due));
+      if (!payload.cycleAvailable) message = t('cycle.offline');
+      else if (cycleToggle.disabled) message = t('cycle.unavailable');
+      else if (setting) {
+        const outcome = lastCycleResult;
+        if (outcome?.accountId === account.accountId && outcome.userId === account.userId && outcome.due === setting.due) {
+          setting.status = outcome.status;
+          if (Number.isSafeInteger(outcome.next)) setting.due = outcome.next;
+        }
+        if (account.five?.used > 0 && due > setting.due) {
+          setting.due = due;
+          setting.status = 'scheduled';
+        }
+        const json = JSON.stringify(setting);
+        if (localStorage.getItem(key) !== json) localStorage.setItem(key, json);
+        const status = setting.status === 'off' ? 'scheduled' : setting.status;
+        message = t('cycle.' + status, { time: new Date(setting.due * 1000).toLocaleString(i18n.intlLocale) });
+        request = { accountId: account.accountId, userId: account.userId, due: setting.due };
+      }
+      cycleToggle.onchange = () => {
+        try {
+          if (cycleToggle.checked) localStorage.setItem(key, JSON.stringify({ due, status: 'scheduled' }));
+          else localStorage.removeItem(key);
+          syncCycle();
+        } catch { syncCycle(); cycleStatus.textContent = t('cycle.storage'); }
+      };
+    } catch { cycleToggle.disabled = true; message = t('cycle.storage'); }
+    if (cycleStatus.textContent !== message) cycleStatus.textContent = message;
+    return request;
+  }
   const withLiveQuota = source => {
     if (!source || !liveQuota.samples.length) return source;
     const merged = liveQuota.merge(source.quota, source.limits, liveQuota.samples);
@@ -748,7 +791,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     selectUsageButton(usage);
     if (tab === 'overview') render();
     if (tab === 'requests') records.requests();
-    if (tab === 'quota') records.quotas();
+    if (tab === 'quota') { records.quotas(); syncCycle(); }
     const isCurrent = tab === 'overview' && usage === 'current';
     const snapshot = tab === 'overview' ? overviewReport() : report;
     $('footer').hidden = tab === 'settings';
@@ -875,7 +918,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const api = {
-    syncUpdates,
+    syncCycle, syncUpdates,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
     generatedAt: report.generatedAt,
@@ -925,6 +968,6 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     open();
     host.scrollTop = state?.scrollTop ?? 0;
   }
-  return { mounted: entry.isConnected, visible: entry.getBoundingClientRect().width > 0 };
+  return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), visible: entry.getBoundingClientRect().width > 0 };
 }
 
