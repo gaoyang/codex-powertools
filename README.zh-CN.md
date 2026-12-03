@@ -4,6 +4,8 @@
 
 **为 Codex 桌面端打造的本机用量看板与交互动效增强工具**
 
+[![最新发布版本](https://img.shields.io/github/v/release/gaoyang/codex-powertools)](https://github.com/gaoyang/codex-powertools/releases/latest) [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853D)](package.json) [![MIT 许可证](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 [English](README.md) | **简体中文**
 
 </div>
@@ -53,9 +55,6 @@
 
 - **环境要求**：Node.js 22 或更高版本（读取 `.jsonl.zst` 压缩历史建议 22.15+ 或 24+）。
 - **平台支持**：无感后台守护（`npm run setup`）支持 **macOS**（`LaunchAgent`）与 **Windows**（用户级 `HKCU\...\Run` 自启 + 无窗口后台守护，免管理员权限，自动适配 MSIX / `.exe` 安装）；独立预览窗口（`npm run desktop:preview`）目前面向 macOS。
-
-> [!NOTE]
-> **Windows / Linux 备注**：Windows 无感后台守护已实现（自动发现 MSIX `OpenAI.Codex` / `OpenAI.ChatGPT` 包与常规 `.exe` 安装、以及 `%APPDATA%` / MSIX 虚拟化路径下的 `DevToolsActivePort`），但尚待更多 Windows 真机环境验证；如遇特殊打包或回环限制，仍可手动加 `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` 启动客户端后运行 `npm run desktop -- --port 9222`（Linux 平台同理）。
 
 ### 方式一：让 Agent 帮你安装（推荐）
 

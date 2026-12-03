@@ -4,6 +4,8 @@
 
 **Local usage dashboard and visual effects for the Codex desktop app**
 
+[![Latest release](https://img.shields.io/github/v/release/gaoyang/codex-powertools)](https://github.com/gaoyang/codex-powertools/releases/latest) [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853D)](package.json) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **English** | [简体中文](README.zh-CN.md)
 
 </div>
@@ -53,9 +55,6 @@ Click the dashboard icon in the left sidebar to open Codex Powertools (click aga
 
 - **Requirements**: Node.js 22 or newer (22.15+ or 24+ recommended for reading `.jsonl.zst` compressed history).
 - **Platform Support**: Seamless background daemon (`npm run setup`) supports **macOS** (`LaunchAgent`) and **Windows** (user-level `HKCU\...\Run` autostart + hidden supervisor, no admin rights needed, supporting MSIX and standard `.exe` installs); standalone preview (`npm run desktop:preview`) currently targets macOS.
-
-> [!NOTE]
-> **Windows / Linux Note**: The Windows seamless background daemon is implemented (auto-discovering MSIX `OpenAI.Codex` / `OpenAI.ChatGPT` packages or standard `.exe` installs, as well as `%APPDATA%` and MSIX-virtualized `DevToolsActivePort` files), though broader real-machine verification on Windows is still ongoing. As a fallback (and on Linux), you can still launch the client manually with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` and attach with `npm run desktop -- --port 9222`.
 
 ### Option 1: Let Your AI Agent Install It (Recommended)
 
