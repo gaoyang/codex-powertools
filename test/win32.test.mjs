@@ -16,7 +16,8 @@ import {
   launchWindowsCodexWithCdp,
   parseMsixDiscoveryOutput,
   quoteWindowsArg,
-  relaunchWindowsCodexProcess
+  relaunchWindowsCodexProcess,
+  stopWindowsSupervisor
 } from '../desktop/win32.mjs';
 import { runSupervisor } from '../desktop/win32-supervisor.mjs';
 
@@ -178,10 +179,10 @@ test('readActivePorts discovers Windows AppData and MSIX virtualized DevToolsAct
 
   assert.equal(await readActivePort(home, { platform: 'win32', env }), undefined);
 
-  const msixDir = path.join(env.LOCALAPPDATA, 'Packages', 'OpenAI.Codex_2p2nqsd0c76g0', 'LocalCache', 'Roaming', 'Codex');
+  const msixDir = path.join(env.LOCALAPPDATA, 'Packages', 'OpenAI.Codex_2p2nqsd0c76g0', 'LocalCache', 'Roaming', 'Codex', 'web', 'chatgpt-desktop');
   await mkdir(msixDir, { recursive: true });
-  await writeFile(path.join(msixDir, 'DevToolsActivePort'), '51234\n/devtools/browser/msix\n');
-  assert.equal(await readActivePort(home, { platform: 'win32', env }), '51234');
+  await writeFile(path.join(msixDir, 'DevToolsActivePort'), '64242\n/devtools/browser/msix\n');
+  assert.equal(await readActivePort(home, { platform: 'win32', env }), '64242');
 
   const roamingDir = path.join(env.APPDATA, 'Codex');
   await mkdir(roamingDir, { recursive: true });
@@ -192,14 +193,14 @@ test('readActivePorts discovers Windows AppData and MSIX virtualized DevToolsAct
   await utimes(path.join(roamingDir, 'DevToolsActivePort'), older, older);
   await utimes(path.join(msixDir, 'DevToolsActivePort'), newer, newer);
 
-  assert.deepEqual(await readActivePorts(home, { platform: 'win32', env }), ['51234', '52345']);
+  assert.deepEqual(await readActivePorts(home, { platform: 'win32', env }), ['64242', '52345']);
 
   const resolved = await resolveCodexEndpoint(undefined, {
     homeDir: home,
     platform: 'win32',
     env,
     fetchImpl: async url => {
-      if (url.includes(':51234/')) throw Error('ECONNREFUSED');
+      if (url.includes(':64242/')) throw Error('ECONNREFUSED');
       return {
         ok: true,
         json: async () => [
@@ -365,6 +366,69 @@ test('relaunchWindowsCodexProcess stops gracefully or escalates to tree force-ki
     assert.deepEqual(killed, [[7777, 'SIGKILL']]);
     assert.equal(launched, false);
   }
+
+  // 5. Target PID already exited before termination -> abort without spawning a duplicate instance.
+  {
+    const calls = [];
+    let launched = false;
+    const ok = await relaunchWindowsCodexProcess(8888, target, '0', {
+      execFileImpl: async (cmd, args) => { calls.push([cmd, args]); },
+      isAliveImpl: () => false,
+      delayImpl: async () => {},
+      launchImpl: async () => { launched = true; }
+    });
+    assert.equal(ok, false);
+    assert.deepEqual(calls, []);
+    assert.equal(launched, false);
+  }
+});
+
+test('stopWindowsSupervisor sweeps orphaned runtime PIDs and cleans lock/pid files', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'codex-stop-supervisor-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await writeFile(path.join(root, 'supervisor.lock'), JSON.stringify({ supervisorPid: 999999 }));
+  const alive = new Set([41001, 41002]);
+  const killed = [];
+  const ok = await stopWindowsSupervisor(root, 50, {
+    findRuntimePidsImpl: async () => [41001, 41002],
+    isAliveImpl: pid => alive.has(pid),
+    delayImpl: async () => delay(5),
+    execFileImpl: async (cmd, args) => {
+      killed.push([cmd, args]);
+      const pid = Number(args[1]);
+      alive.delete(pid);
+    }
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(killed, [
+    ['taskkill.exe', ['/PID', '41001', '/T', '/F']],
+    ['taskkill.exe', ['/PID', '41002', '/T', '/F']]
+  ]);
+  await assert.rejects(() => readFile(path.join(root, 'supervisor.lock'), 'utf8'));
+});
+
+test('runSupervisor exits immediately when another live supervisor holds supervisor.lock', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'codex-supervisor-lock-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const marker = path.join(root, 'ran.txt');
+  const fakeLauncher = path.join(root, 'fake-launcher.mjs');
+  await writeFile(fakeLauncher, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'ran');`);
+  // Use parent PID (guaranteed alive and distinct from process.pid) as another live supervisor.
+  await writeFile(path.join(root, 'supervisor.lock'), JSON.stringify({ supervisorPid: process.ppid, startedAt: Date.now() }));
+
+  await runSupervisor({
+    root,
+    launcherPath: fakeLauncher,
+    logPath: path.join(root, 'logs', 'agent.log'),
+    pidFile: path.join(root, 'supervisor.pid'),
+    lockFile: path.join(root, 'supervisor.lock'),
+    stopFile: path.join(root, 'stop.signal'),
+    daemonArgs: []
+  });
+
+  await assert.rejects(() => readFile(marker, 'utf8'));
 });
 
 test('launchWindowsCodexWithCdp falls back cleanly when AppExecutionAlias spawn fails with EACCES', async () => {

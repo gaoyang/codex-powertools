@@ -639,6 +639,10 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
     forceTimeoutMs = 3500
   } = options;
 
+  // Abort if the target process has already exited (e.g. closed by user or another takeover)
+  // so we never spawn a duplicate Codex instance.
+  if (!isAliveImpl(pid)) return false;
+
   // 1. Try graceful WM_CLOSE via taskkill without /F first.
   //    During early startup (before a top-level window exists) taskkill without /F fails immediately,
   //    and apps that hide to system tray on close will ignore WM_CLOSE.
@@ -676,9 +680,40 @@ export async function relaunchWindowsCodexProcess(pid, targetOrSpec, port = '0',
   }
 
   if (isAliveImpl(pid)) return false;
-  await delayImpl(350);
+  await delayImpl(500);
   await launchImpl(targetOrSpec, port, options);
   return true;
+}
+
+const FIND_RUNTIME_PIDS_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$root = $env:PT_RUNTIME_ROOT.Replace('/', '\\').TrimEnd('\\').ToLowerInvariant()
+$self = [int]$env:PT_SELF_PID
+$ids = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
+  $_.ProcessId -ne $self -and $_.CommandLine
+} | Where-Object {
+  $cmd = $_.CommandLine.Replace('/', '\\').ToLowerInvariant()
+  $cmd.Contains($root) -and ($cmd.Contains('supervisor.mjs') -or $cmd.Contains('launcher.mjs'))
+} | ForEach-Object { [int]$_.ProcessId })
+ConvertTo-Json -InputObject @($ids) -Compress
+`;
+
+export async function findWindowsRuntimePids(runtimeRoot, { runPowerShellImpl = runPowerShell } = {}) {
+  if (!runtimeRoot) return [];
+  try {
+    const raw = await runPowerShellImpl(FIND_RUNTIME_PIDS_SCRIPT, {
+      PT_RUNTIME_ROOT: runtimeRoot,
+      PT_SELF_PID: String(process.pid)
+    }, 8000);
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+    return [...new Set(list.map(Number).filter(pid => Number.isInteger(pid) && pid > 0 && pid !== process.pid))];
+  } catch {
+    return [];
+  }
 }
 
 export async function readWindowsSupervisorState(runtimeRoot) {
@@ -693,34 +728,44 @@ export async function readWindowsSupervisorState(runtimeRoot) {
   }
 }
 
-export async function stopWindowsSupervisor(runtimeRoot, timeoutMs = 6000) {
+export async function stopWindowsSupervisor(runtimeRoot, timeoutMs = 6000, options = {}) {
+  const {
+    execFileImpl = execFileAsync,
+    isAliveImpl = isProcessAlive,
+    delayImpl = delay,
+    findRuntimePidsImpl = process.platform === 'win32' ? findWindowsRuntimePids : async () => []
+  } = options;
   const stopFile = path.join(runtimeRoot, 'stop.signal');
   await mkdir(runtimeRoot, { recursive: true }).catch(() => {});
   await writeFile(stopFile, String(Date.now()), 'utf8').catch(() => {});
 
   const state = await readWindowsSupervisorState(runtimeRoot);
-  const pids = [state.childPid, state.supervisorPid].filter(pid => Number.isInteger(pid) && pid > 0);
+  const discovered = await findRuntimePidsImpl(runtimeRoot).catch(() => []);
+  const pidSet = new Set([state.childPid, state.supervisorPid, ...discovered]
+    .filter(pid => Number.isInteger(pid) && pid > 0 && pid !== process.pid));
+  const pids = [...pidSet];
 
   const graceDeadline = Date.now() + Math.min(2000, timeoutMs);
   while (Date.now() < graceDeadline) {
-    if (pids.every(pid => !isProcessAlive(pid))) break;
-    await delay(150);
+    if (pids.every(pid => !isAliveImpl(pid))) break;
+    await delayImpl(150);
   }
 
   for (const pid of pids) {
-    if (isProcessAlive(pid)) {
-      await execFileAsync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
+    if (isAliveImpl(pid)) {
+      await execFileImpl('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }).catch(() => {});
     }
   }
 
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (pids.every(pid => !isProcessAlive(pid))) break;
-    await delay(150);
+    if (pids.every(pid => !isAliveImpl(pid))) break;
+    await delayImpl(150);
   }
 
-  const stillAlive = pids.some(pid => isProcessAlive(pid));
+  const stillAlive = pids.some(pid => isAliveImpl(pid));
   await rm(path.join(runtimeRoot, 'supervisor.pid'), { force: true }).catch(() => {});
+  await rm(path.join(runtimeRoot, 'supervisor.lock'), { force: true }).catch(() => {});
   await rm(stopFile, { force: true }).catch(() => {});
   return !stillAlive;
 }

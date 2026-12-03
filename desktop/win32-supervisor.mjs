@@ -62,11 +62,43 @@ function sameFile(a, b) {
   }
 }
 
+async function acquireSupervisorLock(lockFile) {
+  mkdirSync(path.dirname(lockFile), { recursive: true });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = openSync(lockFile, 'wx');
+      try {
+        writeFileSync(fd, JSON.stringify({ supervisorPid: process.pid, startedAt: Date.now() }));
+      } finally {
+        closeSync(fd);
+      }
+      return true;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') return false;
+      let owner = readPidState(lockFile);
+      if (!owner) {
+        try {
+          if (Date.now() - statSync(lockFile).mtimeMs < 2000) {
+            await delay(60);
+            owner = readPidState(lockFile);
+          }
+        } catch {}
+      }
+      if (owner && owner.supervisorPid !== process.pid && isProcessAlive(owner.supervisorPid)) {
+        return false;
+      }
+      removeFileQuietly(lockFile);
+    }
+  }
+  return false;
+}
+
 export async function runSupervisor({
   root = path.dirname(fileURLToPath(import.meta.url)),
   launcherPath = path.join(root, 'launcher.mjs'),
   logPath = path.join(root, 'logs', 'agent.log'),
   pidFile = path.join(root, 'supervisor.pid'),
+  lockFile = path.join(root, 'supervisor.lock'),
   stopFile = path.join(root, 'stop.signal'),
   nodePath = process.execPath,
   daemonArgs = process.argv.slice(2)
@@ -75,6 +107,14 @@ export async function runSupervisor({
   if (existing && existing.supervisorPid !== process.pid && isProcessAlive(existing.supervisorPid)) {
     return;
   }
+  if (!(await acquireSupervisorLock(lockFile))) {
+    return;
+  }
+  writePidState(pidFile, {
+    supervisorPid: process.pid,
+    childPid: null,
+    startedAt: Date.now()
+  });
 
   let stopping = false;
   let activeChild = null;
@@ -139,6 +179,8 @@ export async function runSupervisor({
     process.removeListener('SIGTERM', requestStop);
     const current = readPidState(pidFile);
     if (current?.supervisorPid === process.pid) removeFileQuietly(pidFile);
+    const lockOwner = readPidState(lockFile);
+    if (lockOwner?.supervisorPid === process.pid) removeFileQuietly(lockFile);
   }
 }
 
