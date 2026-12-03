@@ -14,7 +14,7 @@
 
 **Codex Powertools** uses only the Node.js standard library (zero third-party dependencies) and mounts lightly into the Codex desktop app over local loopback CDP (`127.0.0.1`) without uploading any data:
 
-- **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots.
+- **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
 - **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
 - **Power Slider Particle Effects**: Gradient halo and particle animations on the model picker slider that respond to reasoning effort tiers and fast mode.
 - **Bilingual UI**: Supports English and Simplified Chinese, following the Codex interface language by default.
@@ -81,10 +81,10 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 
 ### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
 
-Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.2.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
 
 ```sh
-git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.2.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
