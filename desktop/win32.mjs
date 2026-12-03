@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export const WIN32_TASK_NAME = 'CodexPowertoolsAgent';
+export const WIN32_AUTOSTART_NAME = 'CodexPowertoolsAgent';
+export const WIN32_RUN_REG_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 export const DEFAULT_WIN32_EXE_NAMES = ['Codex.exe', 'ChatGPT.exe'];
 
 const CLI_DIR_PATTERN = /(?:^|\\)(?:resources|bin|node_modules|\.cargo|\.codex|npm|pnpm|volta|yarn|scoop\\shims)(?:\\|$)/i;
@@ -38,15 +39,6 @@ export function normalizeWindowsPath(value) {
   return String(value ?? '').replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
 }
 
-export function escapeXml(value) {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
-}
-
 export function escapePowerShellSingleQuoted(value) {
   return String(value).replaceAll("'", "''");
 }
@@ -56,10 +48,6 @@ export function quoteWindowsArg(arg) {
   if (!str.length) return '""';
   if (!/[\s"&|<>^()]/.test(str)) return str;
   return '"' + str.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"';
-}
-
-export function encodeUtf16LeWithBom(text) {
-  return Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(String(text), 'utf16le')]);
 }
 
 export function encodeUtf8WithBom(text) {
@@ -86,58 +74,8 @@ export function buildWindowsStartScript({ nodePath, supervisorPath, daemonArgs =
   ].join('\r\n');
 }
 
-export function buildWindowsTaskXml({
-  startScriptPath,
-  workingDirectory,
-  description = 'Codex Powertools background daemon'
-}) {
-  const psArgs = `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${startScriptPath}"`;
-  return [
-    '<?xml version="1.0" encoding="UTF-16"?>',
-    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
-    '  <RegistrationInfo>',
-    `    <Description>${escapeXml(description)}</Description>`,
-    '  </RegistrationInfo>',
-    '  <Triggers>',
-    '    <LogonTrigger>',
-    '      <Enabled>true</Enabled>',
-    '    </LogonTrigger>',
-    '  </Triggers>',
-    '  <Principals>',
-    '    <Principal id="Author">',
-    '      <LogonType>InteractiveToken</LogonType>',
-    '      <RunLevel>LeastPrivilege</RunLevel>',
-    '    </Principal>',
-    '  </Principals>',
-    '  <Settings>',
-    '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>',
-    '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>',
-    '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>',
-    '    <AllowHardTerminate>true</AllowHardTerminate>',
-    '    <StartWhenAvailable>true</StartWhenAvailable>',
-    '    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>',
-    '    <IdleSettings>',
-    '      <StopOnIdleEnd>false</StopOnIdleEnd>',
-    '      <RestartOnIdle>false</RestartOnIdle>',
-    '    </IdleSettings>',
-    '    <AllowStartOnDemand>true</AllowStartOnDemand>',
-    '    <Enabled>true</Enabled>',
-    '    <Hidden>true</Hidden>',
-    '    <RunOnlyIfIdle>false</RunOnlyIfIdle>',
-    '    <WakeToRun>false</WakeToRun>',
-    '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',
-    '    <Priority>7</Priority>',
-    '  </Settings>',
-    '  <Actions Context="Author">',
-    '    <Exec>',
-    '      <Command>powershell.exe</Command>',
-    `      <Arguments>${escapeXml(psArgs)}</Arguments>`,
-    `      <WorkingDirectory>${escapeXml(workingDirectory)}</WorkingDirectory>`,
-    '    </Exec>',
-    '  </Actions>',
-    '</Task>',
-    ''
-  ].join('\r\n');
+export function buildWindowsAutostartCommand(startScriptPath) {
+  return `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "${startScriptPath}"`;
 }
 
 export function isLikelyWindowsCliProcess(executablePath, commandLine) {
@@ -665,12 +603,10 @@ export async function readWindowsSupervisorState(runtimeRoot) {
   }
 }
 
-export async function stopWindowsSupervisor(runtimeRoot, taskName = WIN32_TASK_NAME, timeoutMs = 6000) {
+export async function stopWindowsSupervisor(runtimeRoot, timeoutMs = 6000) {
   const stopFile = path.join(runtimeRoot, 'stop.signal');
   await mkdir(runtimeRoot, { recursive: true }).catch(() => {});
   await writeFile(stopFile, String(Date.now()), 'utf8').catch(() => {});
-
-  await execFileAsync('schtasks.exe', ['/End', '/TN', taskName], { windowsHide: true }).catch(() => {});
 
   const state = await readWindowsSupervisorState(runtimeRoot);
   const pids = [state.childPid, state.supervisorPid].filter(pid => Number.isInteger(pid) && pid > 0);
@@ -699,34 +635,61 @@ export async function stopWindowsSupervisor(runtimeRoot, taskName = WIN32_TASK_N
   return !stillAlive;
 }
 
-export async function registerWindowsTask({
-  taskName = WIN32_TASK_NAME,
-  xmlPath,
+const SET_RUN_ENTRY_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+Set-ItemProperty -Path $key -Name $env:PT_RUN_NAME -Value $env:PT_RUN_CMD -Type String
+`;
+
+const REMOVE_RUN_ENTRY_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+if (Test-Path $key) { Remove-ItemProperty -Path $key -Name $env:PT_RUN_NAME -ErrorAction SilentlyContinue }
+`;
+
+const QUERY_RUN_ENTRY_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+$props = Get-ItemProperty -Path $key -Name $env:PT_RUN_NAME -ErrorAction SilentlyContinue
+if ($props -and $null -ne $props.($env:PT_RUN_NAME)) {
+  [Console]::Out.Write([string]$props.($env:PT_RUN_NAME))
+}
+`;
+
+export async function registerWindowsAutostart({
+  name = WIN32_AUTOSTART_NAME,
   startScriptPath,
-  workingDirectory,
   nodePath,
   supervisorPath,
   daemonArgs = []
 }) {
   await mkdir(path.dirname(startScriptPath), { recursive: true });
-  await mkdir(path.dirname(xmlPath), { recursive: true });
   const scriptContent = buildWindowsStartScript({ nodePath, supervisorPath, daemonArgs });
-  const xmlContent = buildWindowsTaskXml({ startScriptPath, workingDirectory });
   await writeFile(startScriptPath, encodeUtf8WithBom(scriptContent));
-  await writeFile(xmlPath, encodeUtf16LeWithBom(xmlContent));
-  await execFileAsync('schtasks.exe', ['/Create', '/TN', taskName, '/XML', xmlPath, '/F'], { windowsHide: true });
+  const command = buildWindowsAutostartCommand(startScriptPath);
+  await runPowerShell(SET_RUN_ENTRY_SCRIPT, {
+    PT_RUN_NAME: name,
+    PT_RUN_CMD: command
+  });
+  // Best-effort cleanup of any legacy scheduled task from earlier builds.
+  await execFileAsync('schtasks.exe', ['/Delete', '/TN', name, '/F'], { windowsHide: true }).catch(() => {});
+  return { key: WIN32_RUN_REG_KEY, name, command };
 }
 
-export async function unregisterWindowsTask(taskName = WIN32_TASK_NAME) {
-  await execFileAsync('schtasks.exe', ['/Delete', '/TN', taskName, '/F'], { windowsHide: true }).catch(() => {});
+export async function unregisterWindowsAutostart(name = WIN32_AUTOSTART_NAME) {
+  await runPowerShell(REMOVE_RUN_ENTRY_SCRIPT, { PT_RUN_NAME: name }).catch(() => {});
+  await execFileAsync('schtasks.exe', ['/Delete', '/TN', name, '/F'], { windowsHide: true }).catch(() => {});
 }
 
-export async function queryWindowsTask(taskName = WIN32_TASK_NAME) {
+export async function queryWindowsAutostart(name = WIN32_AUTOSTART_NAME) {
   try {
-    const { stdout } = await execFileAsync('schtasks.exe', ['/Query', '/TN', taskName, '/FO', 'LIST'], { windowsHide: true });
-    return { registered: true, output: stdout };
+    const stdout = await runPowerShell(QUERY_RUN_ENTRY_SCRIPT, { PT_RUN_NAME: name });
+    const command = stdout.trim();
+    return { registered: Boolean(command), command };
   } catch {
-    return { registered: false, output: '' };
+    return { registered: false, command: '' };
   }
 }
 

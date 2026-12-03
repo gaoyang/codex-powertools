@@ -8,9 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { prepareInstall, resolveStableNodePath } from '../desktop/agent.mjs';
 import { readActivePort, readActivePorts, resolveCodexEndpoint } from '../desktop/cdp.mjs';
 import {
+  buildWindowsAutostartCommand,
   buildWindowsStartScript,
-  buildWindowsTaskXml,
-  encodeUtf16LeWithBom,
   encodeUtf8WithBom,
   findWindowsCodexProcesses,
   parseMsixDiscoveryOutput,
@@ -141,7 +140,7 @@ test('parseMsixDiscoveryOutput prefers OpenAI.Codex and resolves execution alias
   assert.equal(targets[1].executionAliasPath, undefined);
 });
 
-test('buildWindowsStartScript and buildWindowsTaskXml safely escape Unicode paths and quotes', () => {
+test('buildWindowsStartScript and buildWindowsAutostartCommand safely escape Unicode paths and quotes', () => {
   assert.equal(quoteWindowsArg('simple'), 'simple');
   assert.equal(quoteWindowsArg('C:\\Users\\高阳\\Codex Powertools\\supervisor.mjs'), '"C:\\Users\\高阳\\Codex Powertools\\supervisor.mjs"');
   assert.equal(quoteWindowsArg('a&b'), '"a&b"');
@@ -158,22 +157,11 @@ test('buildWindowsStartScript and buildWindowsTaskXml safely escape Unicode path
   const utf8Bom = encodeUtf8WithBom(script);
   assert.deepEqual([...utf8Bom.subarray(0, 3)], [0xEF, 0xBB, 0xBF]);
 
-  const xml = buildWindowsTaskXml({
-    startScriptPath: 'C:\\Users\\A&B\\AppData\\Local\\Codex Powertools\\start-agent.ps1',
-    workingDirectory: 'C:\\Users\\A&B\\AppData\\Local\\Codex Powertools'
-  });
-  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-16"\?>/);
-  assert.match(xml, /<LogonType>InteractiveToken<\/LogonType>/);
-  assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/);
-  assert.match(xml, /<ExecutionTimeLimit>PT0S<\/ExecutionTimeLimit>/);
-  assert.match(xml, /<DisallowStartIfOnBatteries>false<\/DisallowStartIfOnBatteries>/);
-  assert.match(xml, /<StopIfGoingOnBatteries>false<\/StopIfGoingOnBatteries>/);
-  assert.match(xml, /<Hidden>true<\/Hidden>/);
-  assert.match(xml, /A&amp;B/);
-
-  const utf16Bom = encodeUtf16LeWithBom(xml);
-  assert.deepEqual([...utf16Bom.subarray(0, 2)], [0xFF, 0xFE]);
-  assert.equal(utf16Bom.subarray(2).toString('utf16le'), xml);
+  const cmd = buildWindowsAutostartCommand('C:\\Users\\高阳\\AppData\\Local\\Codex Powertools\\start-agent.ps1');
+  assert.equal(
+    cmd,
+    'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\\Users\\高阳\\AppData\\Local\\Codex Powertools\\start-agent.ps1"'
+  );
 });
 
 test('readActivePorts discovers Windows AppData and MSIX virtualized DevToolsActivePort files', async t => {

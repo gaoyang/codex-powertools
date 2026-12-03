@@ -52,7 +52,7 @@ Click the dashboard icon in the left sidebar to open Codex Powertools (click aga
 ## Quick Start
 
 - **Requirements**: Node.js 22 or newer (22.15+ or 24+ recommended for reading `.jsonl.zst` compressed history).
-- **Platform Support**: Seamless background daemon (`npm run setup`) supports **macOS** (`LaunchAgent`) and **Windows** (user-level Task Scheduler + hidden supervisor, supporting MSIX and standard `.exe` installs); standalone preview (`npm run desktop:preview`) currently targets macOS.
+- **Platform Support**: Seamless background daemon (`npm run setup`) supports **macOS** (`LaunchAgent`) and **Windows** (user-level `HKCU\...\Run` autostart + hidden supervisor, no admin rights needed, supporting MSIX and standard `.exe` installs); standalone preview (`npm run desktop:preview`) currently targets macOS.
 
 > [!NOTE]
 > **Windows / Linux Note**: The Windows seamless background daemon is implemented (auto-discovering MSIX `OpenAI.Codex` / `OpenAI.ChatGPT` packages or standard `.exe` installs, as well as `%APPDATA%` and MSIX-virtualized `DevToolsActivePort` files), though broader real-machine verification on Windows is still ongoing. As a fallback (and on Linux), you can still launch the client manually with `--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222` and attach with `npm run desktop -- --port 9222`.
@@ -81,7 +81,7 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 
 ### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
 
-Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level Task Scheduler + hidden supervisor on Windows; no admin rights and no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.1.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
 
 ```sh
 git clone --branch v0.1.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools

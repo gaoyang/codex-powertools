@@ -17,7 +17,7 @@
 
 1. **操作系统**：
    - macOS（`darwin`）：支持 `npm run setup` 注册无感后台 `LaunchAgent` 守护进程。
-   - Windows（`win32`）：支持 `npm run setup` 注册当前用户级计划任务（`CodexPowertoolsAgent`）与无窗口后台守护进程，自动适配 MSIX（Microsoft Store）与常规 `.exe` 安装。
+   - Windows（`win32`）：支持 `npm run setup` 注册当前用户级 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启项（`CodexPowertoolsAgent`）与无窗口后台守护进程（无需管理员权限），自动适配 MSIX（Microsoft Store）与常规 `.exe` 安装。
    - Linux：暂不支持 `npm run setup` 无感守护；克隆到固定目录后告知用户手动开启客户端 CDP 端口，再运行 `npm run desktop -- --port 9222`。
 2. **Node.js 版本**：
    - 运行 `node -v`，要求 **Node.js 22 或更高版本**（如需解析 `.jsonl.zst` 压缩历史，建议 22.15+ 或 24+）。
@@ -58,7 +58,7 @@ npm test
 
 向用户汇报时至少包含：
 - 安装目录与当前版本（`git describe --tags --exact-match 2>/dev/null || git rev-parse --short HEAD`，并可附 `git rev-parse --short HEAD`）
-- 后台守护运行状态与配置路径（macOS 为 `~/Library/LaunchAgents/com.codex-powertools.agent.plist`，Windows 为计划任务 `CodexPowertoolsAgent` 与 `%LOCALAPPDATA%\Codex Powertools\agent-task.xml`）
+- 后台守护运行状态与配置路径（macOS 为 `~/Library/LaunchAgents/com.codex-powertools.agent.plist`，Windows 为 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\CodexPowertoolsAgent` 与 `%LOCALAPPDATA%\Codex Powertools\start-agent.ps1`）
 - 当前 Codex 进程状态与调试端口状态
 - **重启提醒**：如果 `npm run status` 显示 Codex 已在运行且为「未启用 CDP」，提醒用户「退出并重新打开一次 Codex 桌面端即可生效」（或在没有进行中对话时手动运行 `npm run setup -- --relaunch`）。
 

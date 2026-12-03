@@ -12,17 +12,18 @@ import { resolveCodexEndpoint, runOnCodexPages } from './cdp.mjs';
 import { DEFAULT_APP_PATH, DEFAULT_CDP_PORT, listCodexProcesses, relaunchCodexProcess } from './daemon.mjs';
 import { installSidebar } from './renderer.mjs';
 import {
-  WIN32_TASK_NAME,
+  WIN32_AUTOSTART_NAME,
+  WIN32_RUN_REG_KEY,
   defaultWindowsLogPath,
   defaultWindowsRuntimeRoot,
   describeWindowsTarget,
   discoverWindowsCodexTarget,
-  queryWindowsTask,
+  queryWindowsAutostart,
   readWindowsSupervisorState,
-  registerWindowsTask,
+  registerWindowsAutostart,
   startWindowsSupervisor,
   stopWindowsSupervisor,
-  unregisterWindowsTask
+  unregisterWindowsAutostart
 } from './win32.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -261,7 +262,6 @@ async function installWindowsAgent(values, port, homePath) {
   const activate = await prepareInstall(runtimeRoot, fileURLToPath(new URL('../', import.meta.url)));
   const supervisorPath = path.join(runtimeRoot, 'supervisor.mjs');
   const startScriptPath = path.join(runtimeRoot, 'start-agent.ps1');
-  const taskXmlPath = path.join(runtimeRoot, 'agent-task.xml');
   const logPath = defaultLogPath();
   const nodePath = await resolveStableNodePath();
   const daemonArgs = [];
@@ -272,16 +272,14 @@ async function installWindowsAgent(values, port, homePath) {
   if (homePath) daemonArgs.push('--home', homePath);
 
   await mkdir(path.dirname(logPath), { recursive: true });
-  if (!await stopWindowsSupervisor(runtimeRoot, WIN32_TASK_NAME)) {
+  if (!await stopWindowsSupervisor(runtimeRoot)) {
     throw Error('旧版守护尚未退出');
   }
 
   await activate();
-  await registerWindowsTask({
-    taskName: WIN32_TASK_NAME,
-    xmlPath: taskXmlPath,
+  await registerWindowsAutostart({
+    name: WIN32_AUTOSTART_NAME,
     startScriptPath,
-    workingDirectory: runtimeRoot,
     nodePath,
     supervisorPath,
     daemonArgs
@@ -299,7 +297,8 @@ async function installWindowsAgent(values, port, homePath) {
 
   console.log('已安装并启动 Codex Powertools 后台守护');
   console.log('目标应用：' + describeWindowsTarget(target));
-  console.log('计划任务：' + WIN32_TASK_NAME + ` (${taskXmlPath})`);
+  console.log('开机自启：' + `${WIN32_RUN_REG_KEY}\\${WIN32_AUTOSTART_NAME}`);
+  console.log('启动脚本：' + startScriptPath);
   console.log('日志文件：' + logPath);
 
   if (await handleRunningPlainInstance(target, port, values.relaunch)) return;
@@ -327,8 +326,8 @@ async function uninstallAgent(values) {
   }
   const runtimeRoot = defaultRuntimeRoot();
   if (process.platform === 'win32') {
-    await unregisterWindowsTask(WIN32_TASK_NAME);
-    if (!await stopWindowsSupervisor(runtimeRoot, WIN32_TASK_NAME)) {
+    await unregisterWindowsAutostart(WIN32_AUTOSTART_NAME);
+    if (!await stopWindowsSupervisor(runtimeRoot)) {
       throw Error('后台守护尚未退出');
     }
     await rm(runtimeRoot, { recursive: true, force: true });
@@ -361,9 +360,9 @@ async function showStatus(values) {
 
   let target;
   if (process.platform === 'win32') {
-    const task = await queryWindowsTask(WIN32_TASK_NAME);
+    const autostart = await queryWindowsAutostart(WIN32_AUTOSTART_NAME);
     const supervisor = await readWindowsSupervisorState(runtimeRoot);
-    console.log('后台守护配置：' + (task.registered ? '已安装' : '未安装') + ` (计划任务 ${WIN32_TASK_NAME})`);
+    console.log('后台守护配置：' + (autostart.registered ? '已安装' : '未安装') + ` (${WIN32_RUN_REG_KEY}\\${WIN32_AUTOSTART_NAME})`);
     if (supervisor.running) {
       const pidParts = [];
       if (supervisor.supervisorAlive) pidParts.push(`Supervisor PID ${supervisor.supervisorPid}`);
