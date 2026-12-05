@@ -28,6 +28,7 @@ export function mountComposerParticles(layer, root) {
   let tick = 0;
   let visible = false, dark = false, send = null;
   let pointer = null, attractor = null, sink = null, capture = 0;
+  let firstArrival = null, charge = 0, chargedAt = null, pressedAt = null;
   let leftCorner, rightCorner;
 
   function cornerSize(value) {
@@ -187,6 +188,82 @@ export function mountComposerParticles(layer, root) {
     ctx.stroke();
   }
 
+  function chargePixel(x, y, size, color, opacity) {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = opacity;
+    ctx.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+  }
+
+  function drawChargeLaunch(button, colors, press) {
+    const rise = ease(press);
+    const flash = Math.sin(Math.PI * press);
+    const y = button.y - (button.radius + 15) * rise;
+    const length = 6 + 11 * rise;
+    const wake = ctx.createLinearGradient(button.x, y, button.x, y + length);
+    wake.addColorStop(0, colors.ice);
+    wake.addColorStop(0.34, colors.cyan);
+    wake.addColorStop(1, 'transparent');
+    ctx.fillStyle = wake;
+    ctx.globalAlpha = flash;
+    ctx.fillRect(Math.round(button.x - 1), Math.round(y), 2, length);
+    bloom(button.x, y, 7, 8, colors.cyan, flash * (dark ? 0.76 : 0.45));
+    chargePixel(button.x - 5 * rise, y + 4, 2, colors.violet, flash * 0.8);
+    chargePixel(button.x + 7 * rise, y + 8, 2, colors.pink, flash * 0.7);
+  }
+
+  function drawSendCharge(button, colors, t, press, absorbing) {
+    const half = 16, count = half * 2;
+    const full = charge >= 0.95;
+    const breath = full ? 0.88 + 0.12 * Math.sin(t * 4.1) : 1;
+    const shrink = 1 - ease(press) * 0.66;
+    const radius = (button.radius + 3 + (breath - 1) * 1.7) * shrink;
+    const room = Math.min(button.x, w - button.x, button.y, h - button.y) - 1;
+    const outerRadius = Math.min(radius + 4 * shrink, room);
+    const fade = 1 - ease(clamp((press - 0.60) / 0.40));
+    const scan = ((t - (chargedAt ?? t)) * 0.68 % 1 + 1) % 1 * count;
+    for (let i = 0; i < count; i++) {
+      const step = Math.min(i, count - i);
+      const fill = ease(clamp(charge * (half + 1) - step));
+      if (fill <= 0) continue;
+      const angle = i * Math.PI / half;
+      const sine = Math.sin(angle), cosine = Math.cos(angle);
+      const color = step < 5 ? colors.cyan : step < 10 ? colors.violet : colors.pink;
+      const scanned = full ? 1 - clamp(((scan - i + count) % count) / 6) : 0;
+      const front = absorbing && !full ? 1 - clamp(Math.abs(charge * half - step) / 2.8) : 0;
+      const energy = Math.max(scanned, front);
+      const opacity = fade * fill * breath * (0.54 + energy * 0.46);
+      const x = button.x + sine * radius, y = button.y + cosine * radius;
+      chargePixel(x, y, 4, color, opacity * (dark ? 0.24 : 0.14));
+      chargePixel(x, y, energy > 0.70 ? 3 : 2, energy > 0.80 ? colors.ice : color, opacity);
+
+      // Short groups of pixels on a second radius give the charge two distinct tracks.
+      if (outerRadius > radius + 1 && (step >= 3 && step <= 5 || step >= 10 && step <= 12)) {
+        chargePixel(button.x + sine * outerRadius, button.y + cosine * outerRadius, 2,
+          energy > 0.65 ? colors.ice : color, opacity * (0.50 + energy * 0.35));
+      }
+    }
+    if (press > 0) {
+      drawChargeLaunch(button, colors, press);
+    } else if (absorbing && !full) {
+      const angle = charge * Math.PI;
+      const y = button.y + Math.cos(angle) * radius;
+      const offset = Math.sin(angle) * radius;
+      const flash = ease(clamp(charge / 0.16)) * (dark ? 0.52 : 0.31);
+      bloom(button.x - offset, y, 8, 8, colors.cyan, flash);
+      bloom(button.x + offset, y, 8, 8, colors.pink, flash);
+    } else if (chargedAt !== null && t - chargedAt < 0.38) {
+      const sweep = (t - chargedAt) / 0.38;
+      const flash = Math.sin(Math.PI * sweep);
+      const apex = button.y - radius;
+      const scatter = ease(sweep);
+      bloom(button.x, apex, 10, 7, colors.ice, flash * (dark ? 0.74 : 0.43));
+      for (let i = -2; i <= 2; i++) {
+        chargePixel(button.x + i * (3 + scatter * 6), apex - scatter * (10 - Math.abs(i) * 2),
+          i === 0 ? 3 : 2, i % 2 ? colors.cyan : colors.ice, flash * 0.92);
+      }
+    }
+  }
+
   function draw(now) {
     frame = 0;
     if (!visible || document.hidden || !w || !h) return;
@@ -201,8 +278,22 @@ export function mountComposerParticles(layer, root) {
     if (absorbing) sink = mouse.center;
     capture = reduced ? 0 : clamp(capture + dt * (absorbing ? 1.40 : -1.70));
     ctx.clearRect(0, 0, w, h);
-    if (capture === 1) return;
     const colors = palette[dark ? 'dark' : 'light'];
+    if (capture === 0) firstArrival = null;
+    if (capture === 1) firstArrival ??= 0.76;
+    const press = reduced || pressedAt === null ? 0 : clamp((now - pressedAt) / 215);
+    if (reduced || press === 1) {
+      pressedAt = null;
+      charge = 0;
+      chargedAt = null;
+    }
+    const desiredCharge = firstArrival === null ? 0 : ease(clamp((capture - firstArrival) / (1 - firstArrival)));
+    charge += (desiredCharge - charge) * Math.min(1, dt * 13);
+    if (charge >= 0.95) chargedAt ??= t;
+    else if (charge < 0.86) chargedAt = null;
+    if (sink && charge > 0.005) drawSendCharge(sink, colors, t, press, absorbing);
+    if (!reduced) frame = requestAnimationFrame(draw);
+    if (capture === 1) return;
     const { center: waveCenter, wallLeft, bend: waveBend, impact } = wavePosition(t);
     const waveWidth = 0.31 + 0.025 * Math.sin(t * 1.8);
     const bend = reduced ? 0 : waveBend;
@@ -292,6 +383,8 @@ export function mountComposerParticles(layer, root) {
         if (lift > 0.18) color = cell.phase > 0.42 ? sparkColor : bodyColor;
         const flightFade = 1 - ease(clamp((flight - 0.83) / 0.17)) * clamp(cell.lift * 1.8);
         const opacity = fade * flightFade * Math.max(alpha, lift * 0.86 * brightness);
+        if (absorbing && firstArrival === null && progress > 0.35 && opacity > 0.1 &&
+          Math.hypot(x - sink.x, y - sink.y) < sink.radius + 3) firstArrival = capture;
         const flyingToButton = progress > 0.005 && cell.seed > 0.72;
         const flyingNearMouse = lift > 0.10 && flight > 0.10 && cell.seed > 0.83;
         if (!reduced && opacity > 0.08 && cell.tick === tick - 1 && (flyingToButton || flyingNearMouse)) {
@@ -312,7 +405,6 @@ export function mountComposerParticles(layer, root) {
         ctx.fillRect(left, top, size, size);
       }
     }
-    if (!reduced) frame = requestAnimationFrame(draw);
   }
 
   function wake() {
@@ -329,8 +421,15 @@ export function mountComposerParticles(layer, root) {
     const overSend = button?.width > 0 && clientX >= button.left && clientX <= button.right &&
       clientY >= button.top && clientY <= button.bottom;
     pointer = { x: clientX - left, y: clientY - top, overSend,
-      center: overSend ? { x: button.left + button.width / 2 - left, y: button.top + button.height / 2 - top } : null };
-    if (!frame && !motion.matches && (!overSend || capture < 1)) wake();
+      center: overSend ? { x: button.left + button.width / 2 - left, y: button.top + button.height / 2 - top,
+        radius: Math.min(button.width, button.height) / 2 } : null };
+    if (!frame && !motion.matches) wake();
+  }
+
+  function pressSend(event) {
+    if (event.button !== 0 || motion.matches || charge < 0.08 ||
+      !send?.contains(event.target) || send.matches(':disabled,[aria-disabled="true"]')) return;
+    pressedAt = performance.now();
   }
 
   function leave() {
@@ -352,6 +451,7 @@ export function mountComposerParticles(layer, root) {
   intersection.observe(layer);
   size.observe(layer);
   target.addEventListener('pointermove', move, { capture: true, passive: true });
+  target.addEventListener('pointerdown', pressSend, true);
   target.addEventListener('pointerleave', leave);
   window.addEventListener('blur', leave);
   document.addEventListener('visibilitychange', wake);
@@ -367,6 +467,7 @@ export function mountComposerParticles(layer, root) {
       intersection.disconnect();
       size.disconnect();
       target.removeEventListener('pointermove', move, true);
+      target.removeEventListener('pointerdown', pressSend, true);
       target.removeEventListener('pointerleave', leave);
       window.removeEventListener('blur', leave);
       document.removeEventListener('visibilitychange', wake);
