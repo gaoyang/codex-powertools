@@ -18,6 +18,7 @@
 
 - **用量看板**：查看本机 Token 用量、输入缓存命中率、分时活动热力图、模型与项目分布、近 31 天请求明细，以及 5 小时 / 每周额度快照（支持可选的 5 小时额度到期自动开启下一轮开关）。
 - **输入框与侧栏流光**：在 Codex 工作时呈现输入框边缘流光与侧栏会话动效，支持多套内置配色、自定义色板与独立调速。
+- **像素浪潮**：可选的输入框动效，像素随光标移动并流入发送按钮。可在外观设置中交互预览输入框动效。
 - **滑动块粒子动效**：为模型选择器滑动块提供随推理强度档位与极速模式变化的渐变光晕和粒子动效。
 - **双语界面**：支持简体中文与 English，默认自动跟随 Codex 语言。
 
@@ -81,10 +82,10 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ### 方式二：手动在终端安装（macOS / Windows 无感守护）
 
-按最新正式稳定版本标签（当前为 `v0.2.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台守护进程（macOS 使用 `LaunchAgent`，Windows 使用当前用户级 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启 + 无窗口后台守护，均无需管理员权限，也无需 `npm install`）：
+按最新正式稳定版本标签（当前为 `v0.3.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台守护进程（macOS 使用 `LaunchAgent`，Windows 使用当前用户级 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启 + 无窗口后台守护，均无需管理员权限，也无需 `npm install`）：
 
 ```sh
-git clone --branch v0.2.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.3.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
