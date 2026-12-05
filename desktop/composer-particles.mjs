@@ -125,21 +125,65 @@ export function mountComposerParticles(layer, root) {
     };
   }
 
+  function flowToSend(x, y, button, progress, seed, phase) {
+    const direction = button.x < x ? -1 : 1;
+    const horizontal = Math.abs(button.x - x);
+    const edgeY = Math.max(button.y, h - (4 + seed * 5));
+    const rise = edgeY - button.y;
+    const radius = Math.min(8 + seed * 8, horizontal * 0.55, rise * 0.78);
+    const run = horizontal - radius;
+    const arc = radius * Math.PI / 2;
+    const length = run + arc + rise - radius;
+    // Give the turn and climb time to read even when the initial run spans the whole input.
+    const bias = rise > 0 ? Math.max(1, Math.log1p(-run / length) / Math.log(0.28)) : 1;
+    const distance = length * (1 - (1 - progress) ** bias);
+    let nextX, nextY, normalX, normalY;
+    if (distance < run) {
+      nextX = x + direction * distance;
+      nextY = edgeY;
+      normalX = 0;
+      normalY = 1;
+    } else if (distance < run + arc) {
+      const angle = (distance - run) / radius;
+      normalX = direction * Math.sin(angle);
+      normalY = Math.cos(angle);
+      nextX = button.x - direction * radius + radius * normalX;
+      nextY = edgeY - radius * (1 - normalY);
+    } else {
+      nextX = button.x;
+      nextY = edgeY - radius - (distance - run - arc);
+      normalX = direction;
+      normalY = 0;
+    }
+    const sway = Math.sin(phase + progress * Math.PI * 5) * Math.sin(progress * Math.PI) * (1.2 + seed * 2.7);
+    const entry = 1 - ease(clamp(progress / 0.24));
+    return { x: nextX + normalX * sway, y: nextY + normalY * sway + (y - edgeY) * entry };
+  }
+
   function trail(x, y, dx, dy, dt, color, opacity) {
     const distance = Math.hypot(dx, dy);
-    const length = Math.min(26, distance * 0.065 / dt);
-    if (length < 3) return;
+    const length = Math.min(dark ? 34 : 26, distance * (dark ? 0.10 : 0.065) / dt);
+    if (length < (dark ? 2.3 : 3)) return;
     const endX = x - dx * length / distance;
     const endY = y - dy * length / distance;
     const gradient = ctx.createLinearGradient(x, y, endX, endY);
-    gradient.addColorStop(0, color);
+    gradient.addColorStop(0, dark ? '#e7faff' : color);
+    if (dark) {
+      gradient.addColorStop(0.16, color);
+      gradient.addColorStop(0.44, color);
+    }
     gradient.addColorStop(1, 'transparent');
-    ctx.globalAlpha = opacity;
     ctx.strokeStyle = gradient;
-    ctx.lineWidth = 1.35;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(endX, endY);
+    if (dark) {
+      ctx.globalAlpha = opacity * 0.21;
+      ctx.lineWidth = 4.3;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = opacity * (dark ? 0.94 : 0.70);
+    ctx.lineWidth = dark ? 1.7 : 1.35;
     ctx.stroke();
   }
 
@@ -155,7 +199,7 @@ export function mountComposerParticles(layer, root) {
     const mouse = reduced ? null : pointer;
     const absorbing = mouse?.overSend;
     if (absorbing) sink = mouse.center;
-    capture = reduced ? 0 : clamp(capture + dt * (absorbing ? 1.55 : -1.85));
+    capture = reduced ? 0 : clamp(capture + dt * (absorbing ? 1.40 : -1.70));
     ctx.clearRect(0, 0, w, h);
     if (capture === 1) return;
     const colors = palette[dark ? 'dark' : 'light'];
@@ -242,11 +286,9 @@ export function mountComposerParticles(layer, root) {
 
         const progress = ease(clamp((capture - cell.delay) / 0.78));
         if (sink && progress > 0) {
-          const curl = Math.sin(progress * Math.PI) * Math.sin(phase) * 9;
-          x += (sink.x - x) * progress;
-          y += (sink.y - y) * progress + curl;
+          ({ x, y } = flowToSend(x, y, sink, progress, cell.seed, phase));
         }
-        const fade = 1 - ease(clamp((progress - 0.8) / 0.2));
+        const fade = 1 - ease(clamp((progress - 0.88) / 0.12));
         if (lift > 0.18) color = cell.phase > 0.42 ? sparkColor : bodyColor;
         const flightFade = 1 - ease(clamp((flight - 0.83) / 0.17)) * clamp(cell.lift * 1.8);
         const opacity = fade * flightFade * Math.max(alpha, lift * 0.86 * brightness);
@@ -254,7 +296,7 @@ export function mountComposerParticles(layer, root) {
         const flyingNearMouse = lift > 0.10 && flight > 0.10 && cell.seed > 0.83;
         if (!reduced && opacity > 0.08 && cell.tick === tick - 1 && (flyingToButton || flyingNearMouse)) {
           const trailColor = flyingToButton && cell.phase > 0.42 ? sparkColor : color;
-          trail(x, y, x - cell.x, y - cell.y, dt, trailColor, opacity * 0.70);
+          trail(x, y, x - cell.x, y - cell.y, dt, trailColor, opacity);
         }
         cell.x = x;
         cell.y = y;
@@ -264,7 +306,7 @@ export function mountComposerParticles(layer, root) {
         // Snap both the core and halo to whole CSS pixels, including in flight.
         const size = Math.max(1, Math.round((fill > 0 ? 3 : 2) * (1 - 0.65 * progress)));
         const left = Math.round(x - size / 2), top = Math.round(y - size / 2);
-        ctx.globalAlpha = opacity * (dark ? 0.24 : 0.12);
+        ctx.globalAlpha = opacity * (dark ? 0.19 : 0.12);
         ctx.fillRect(left - 1, top - 1, size + 2, size + 2);
         ctx.globalAlpha = opacity;
         ctx.fillRect(left, top, size, size);
