@@ -46,10 +46,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const effectSampleSend = view.querySelector('#composer-effect-sample-send');
   let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
+  const frameCss = '[data-cpt-beam-position]{position:relative!important}\n[data-cpt-composer-effect-host]{isolation:isolate}\n';
   const rootStyle = document.createElement('style');
-  rootStyle.textContent = '[data-cpt-beam-position]{position:relative!important}\n' + (powerSliderCss || '');
+  rootStyle.textContent = frameCss + (powerSliderCss || '');
   const viewStyle = document.createElement('style');
-  viewStyle.textContent = powerSliderCss || '';
+  viewStyle.textContent = rootStyle.textContent;
   const probe = document.createElement('span');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;color:var(--color-token-focus-border,var(--color-text-info,#367ff5))';
   function colors(name) {
@@ -67,12 +68,16 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const layer = document.createElement('span');
     layer.setAttribute('aria-hidden','true');
     const mountEffect = effects.get(kind);
-    if (mountEffect) layer.setAttribute('data-cpt-composer-effect',kind);
-    else layer.dataset.cptBeam = kind;
-    layer.style.cssText = 'position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;display:block';
+    layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;border-radius:inherit;display:block';
+    layer.style.zIndex = mountEffect ? '-1' : '3';
+    if (mountEffect) {
+      // Keep the effect above the composer's own surface and below its text and controls.
+      target.setAttribute('data-cpt-composer-effect-host','');
+      layer.setAttribute('data-cpt-composer-effect',kind);
+      layer.style.overflow = 'clip';
+    } else layer.dataset.cptBeam = kind;
     const style = getComputedStyle(target);
     if (kind === 'composer' && style.overflow !== 'visible') layer.style.overflow = 'clip';
-    if (mountEffect) layer.style.overflow = 'clip';
     if (style.position === 'static') target.setAttribute('data-cpt-beam-position','');
     target.append(layer);
     const root = layer.attachShadow({ mode:'open' });
@@ -97,6 +102,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     entry.composer?.dispose();
     entry.effect?.dispose();
     entry.layer.remove();
+    if (entry.layer.hasAttribute('data-cpt-composer-effect')) target.removeAttribute('data-cpt-composer-effect-host');
     target.removeAttribute('data-cpt-beam-position');
     decorations.delete(target);
   }
@@ -175,7 +181,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     for (const tick of ticks) if (tick.getAttribute('data-selected') === 'true') selected++;
     return Math.max(0, Math.min(1, (Math.max(selected, 1) - 1) / Math.max(ticks.length - 1, 1)));
   }
-  const sliderThumbSelector = '[data-model-picker-power-slider] [class^="VisualThumbRail-"] > [class^="ThumbScale-"]';
+  const sliderThumbSelector = '[data-model-picker-power-slider] [class^="ThumbScale-"]';
   function syncSliders(includeViewSample = false) {
     syncPowerSliderGuard();
     if (!settings.powerSlider) {
@@ -242,7 +248,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
       let lastEdge = '';
       const syncEdge = () => {
-        const edge = thumb.style.left;
+        let edge = thumb.style.left;
+        if (!edge && thumb.style.transform) {
+          const track = range.parentNode.getBoundingClientRect();
+          const handle = thumb.getBoundingClientRect();
+          if (track.width > 0) edge = 100 * Math.max(0, Math.min(1, (handle.left + handle.width / 2 - track.left) / track.width)) + '%';
+        }
         if (!edge || edge === lastEdge) return;
         lastEdge = edge;
         const clipTx = 'translate3d(calc(' + edge + ' - 100%),0,0)';
@@ -292,6 +303,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       syncState();
       const thumbObserver = new MutationObserver(syncEdge);
       thumbObserver.observe(thumb, { attributes: true, attributeFilter: ['style'] });
+      const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncEdge) : null;
+      trackObserver?.observe(range.parentNode);
       const stateObserver = new MutationObserver(syncState);
       stateObserver.observe(root, { attributes: true, attributeFilter: ['data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion'] });
       if (sliderInput) stateObserver.observe(sliderInput, { attributes: true, attributeFilter: ['aria-valuenow', 'aria-valuemax'] });
@@ -300,6 +313,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
 
       sliders.set(thumb, () => {
         thumbObserver.disconnect();
+        trackObserver?.disconnect();
         stateObserver.disconnect();
         reduceMedia?.removeEventListener?.('change', syncState);
         animA?.cancel();
@@ -618,7 +632,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function attach() {
     syncPowerSliderGuard();
     document.head.append(rootStyle);
-    if (viewStyle.textContent) view.append(viewStyle);
+    view.append(viewStyle);
     document.body.append(probe);
     try { paint(); } catch (err) { dispose(); throw err; }
     window.addEventListener('storage',storage);

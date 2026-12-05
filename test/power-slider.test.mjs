@@ -107,9 +107,8 @@ function createMockEnv() {
       if (sel === '[class^="VisualThumbRail-"] > [class^="ThumbScale-"]') {
         return this.className.startsWith('ThumbScale-') && Boolean(this.parentNode?.className.startsWith('VisualThumbRail-'));
       }
-      if (sel === '[data-model-picker-power-slider] [class^="VisualThumbRail-"] > [class^="ThumbScale-"]') {
+      if (sel === '[data-model-picker-power-slider] [class^="ThumbScale-"]') {
         return this.className.startsWith('ThumbScale-')
-          && Boolean(this.parentNode?.className.startsWith('VisualThumbRail-'))
           && Boolean(this.closest('[data-model-picker-power-slider]'));
       }
       if (sel.startsWith('#')) return this.getAttribute('id') === sel.slice(1);
@@ -274,6 +273,9 @@ test('composer effects keep their selection and preview independently of the idl
     assert.equal(toggle.checked, false);
     assert.equal(layer(), null);
     assert.equal(findEffect(sample).getAttribute('data-cpt-composer-effect'), 'pixels');
+    assert.equal(findEffect(sample).style.zIndex, '-1');
+    assert.ok(sample.hasAttribute('data-cpt-composer-effect-host'));
+    assert.ok(view.querySelector('style').textContent.includes('[data-cpt-composer-effect-host]{isolation:isolate}'));
     assert.equal(targets.get(findEffect(sample)), sampleSend);
     assert.equal(JSON.parse(saved).composerEffect, undefined);
     const workSample = view.querySelector('#composer-sample');
@@ -282,6 +284,7 @@ test('composer effects keep their selection and preview independently of the idl
     settings.hidden = true;
     app.sync();
     assert.equal(findEffect(sample), null);
+    assert.equal(sample.hasAttribute('data-cpt-composer-effect-host'), false);
     settings.hidden = false;
     app.sync();
     assert.ok(findEffect(sample));
@@ -289,6 +292,9 @@ test('composer effects keep their selection and preview independently of the idl
     setEnabled(true);
     const idleLayer = layer();
     assert.ok(idleLayer);
+    assert.equal(idleLayer.style.zIndex, '-1');
+    assert.ok(composer.hasAttribute('data-cpt-composer-effect-host'));
+    assert.ok(doc.head.querySelector('style').textContent.includes('[data-cpt-composer-effect-host]{isolation:isolate}'));
     assert.equal(targets.get(idleLayer), send);
     assert.equal(JSON.parse(saved).composerEffect, 'pixels');
     assert.equal(JSON.parse(saved).composerEffectEnabled, true);
@@ -416,11 +422,13 @@ test('power slider updates tier colors, particle speed, GPU transforms, and bloc
     range.append(nativeCanvas);
     track.append(range);
     const thumbRail = doc.createElement('div');
-    thumbRail.className = 'VisualThumbRail-hji66C';
+    thumbRail.className = 'ThumbRail-wSdbev';
     const thumb = doc.createElement('span');
     thumb.className = 'ThumbScale-Hvw8Fr';
     thumb.style.left = 'calc(0% + 13px)';
-    thumbRail.append(thumb);
+    const radixWrapper = doc.createElement('span');
+    radixWrapper.append(thumb);
+    thumbRail.append(radixWrapper);
     const sliderInput = doc.createElement('span');
     sliderInput.className = 'ThumbInput-uGPr52';
     sliderInput.setAttribute('role', 'slider');
@@ -456,6 +464,13 @@ test('power slider updates tier colors, particle speed, GPU transforms, and bloc
     const surface = clip.querySelector('.cpt-power-surface');
     assert.equal(clip.style.transform, 'translate3d(calc(calc(0% + 13px) - 100%),0,0)');
     assert.equal(surface.style.transform, 'translate3d(calc(100% - calc(0% + 13px)),0,0)');
+
+    thumb.style.left = '';
+    thumb.style.transform = 'translateX(50px)';
+    track.getBoundingClientRect = () => ({ left: 10, width: 100 });
+    thumb.getBoundingClientRect = () => ({ left: 50, width: 20 });
+    for (const observer of observers) observer.trigger(thumb);
+    assert.equal(clip.style.transform, 'translate3d(calc(50% - 100%),0,0)');
 
     // Stepping through tiers 0 -> 1 -> 2 -> 3 produces distinct colors and strictly faster particles.
     const tierColors = [];
