@@ -306,6 +306,30 @@ fieldset:disabled .sample-thread-spinner {animation-play-state:paused}
 @media (prefers-reduced-motion:reduce) {.sample-thread-spinner {animation:none}}
 .preview-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:15px}
 .preview-row .try {white-space:nowrap}
+.composer-effect-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.composer-effect-panel {display:flex;flex-direction:column;min-width:0;padding:16px 18px 18px}
+.composer-effect-panel + .composer-effect-panel {border-inline-start:1px solid var(--line)}
+.composer-effect-head {display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.composer-effect-head h3 {color:var(--text);font-weight:600}
+.composer-effect-head small {display:block;margin-top:3px}
+#composer-options fieldset {margin:5px 0 14px;padding:0}
+.composer-workspace-preview {display:flex;justify-content:flex-end;margin-top:12px}
+.composer-effect-selection {margin:5px 0 14px;align-items:flex-start;flex-direction:column}
+.palettes [data-composer-effect="pixels"]::before {
+  width:11px;height:11px;border-radius:0;
+  background:
+    linear-gradient(#d94ea1 0 0) 8px 0/3px 3px no-repeat,
+    linear-gradient(#538df4 0 0) 4px 4px/3px 3px no-repeat,
+    linear-gradient(#008d9f 0 0) 0 8px/3px 3px no-repeat,
+    linear-gradient(#41c9e2 0 0) 4px 8px/3px 3px no-repeat,
+    linear-gradient(#ae65f4 0 0) 8px 8px/3px 3px no-repeat;
+}
+.composer-effect-sample {position:relative;margin-top:auto;min-height:96px;padding:12px 14px 36px;border:1px solid var(--line);border-radius:16px;background:var(--base);color:var(--muted);font-size:12px}
+.composer-effect-send {position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--text);color:var(--base);font-size:18px;line-height:1}
+@container (max-width:700px) {
+  .composer-effect-columns {grid-template-columns:minmax(0,1fr)}
+  .composer-effect-panel + .composer-effect-panel {border-inline-start:0;border-block-start:1px solid var(--line)}
+}
 .sample svg {width:15px;height:15px}
 input:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
 input[type=search]:focus-visible {outline:0}
@@ -396,27 +420,52 @@ input[type=search]:focus-visible {outline:0}
         </select>
       </div>
     </article>
-    <article class="setting" id="composer-options">
-      <div class="setting-head"><div><h2 data-i18n="settings.composer.title">输入框流光</h2><small data-i18n="settings.composer.desc">Codex 工作时，让一束光沿输入框边缘流动。</small></div><input class="switch" type="checkbox" role="switch" aria-label="输入框流光" data-i18n-aria="settings.composer.title"></div>
-      <fieldset aria-label="输入框流光选项" data-i18n-aria="settings.composer.optionsAria">
-        <div class="option"><span data-i18n="settings.appearance.palette">流光配色</span><div class="palettes" role="group" aria-label="输入框流光配色" data-i18n-aria="settings.composer.palettesAria"></div></div>
-        <div class="custom-colors option" hidden><span data-i18n="settings.appearance.customColors">自定义色板</span></div>
-        <label class="option"><span data-i18n="settings.appearance.speed">流光速度</span><span class="speed"><input type="range" min="25" max="200" step="5" aria-label="输入框流光速度" data-i18n-aria="settings.composer.speedAria"><output></output></span></label>
-        <div class="preview-row"><div id="composer-sample" class="sample" data-i18n="settings.composer.sample">给 Codex 发送消息…</div><button class="try" type="button"></button></div>
-      </fieldset>
-    </article>
-    <article class="setting" id="composer-particles-options">
-      <div class="setting-head">
-        <div>
-          <h2><label for="composer-particles-toggle" data-i18n="settings.composerParticles.title">输入框粒子动效</label></h2>
-          <small id="composer-particles-desc" data-i18n="settings.composerParticles.desc">当前对话空闲时，在输入框底部显示会响应鼠标的像素粒子。</small>
-        </div>
-        <input id="composer-particles-toggle" class="switch" type="checkbox" role="switch" aria-describedby="composer-particles-desc">
+    <article class="setting" id="composer-settings" aria-labelledby="composer-settings-title">
+      <div class="setting-head"><h2 id="composer-settings-title" data-i18n="settings.composerEffect.title">输入框动效</h2></div>
+      <div class="composer-effect-columns">
+        <section id="composer-options" class="composer-effect-panel" aria-labelledby="composer-working-title">
+          <div class="composer-effect-head">
+            <div>
+              <h3 id="composer-working-title" data-i18n="settings.composer.workingTitle">工作时</h3>
+              <small data-i18n="settings.composer.desc">沿输入框边缘显示流光。</small>
+            </div>
+            <input class="switch" type="checkbox" role="switch" aria-label="输入框流光" data-i18n-aria="settings.composer.title">
+          </div>
+          <fieldset aria-label="输入框流光选项" data-i18n-aria="settings.composer.optionsAria">
+            <div class="option"><span data-i18n="settings.appearance.palette">流光配色</span><div class="palettes" role="group" aria-label="输入框流光配色" data-i18n-aria="settings.composer.palettesAria"></div></div>
+            <div class="custom-colors option" hidden><span data-i18n="settings.appearance.customColors">自定义色板</span></div>
+            <label class="option"><span data-i18n="settings.appearance.speed">流光速度</span><span class="speed"><input type="range" min="25" max="200" step="5" aria-label="输入框流光速度" data-i18n-aria="settings.composer.speedAria"><output></output></span></label>
+            <div class="composer-workspace-preview"><button class="try" type="button"></button></div>
+          </fieldset>
+          <div id="composer-sample" class="composer-effect-sample">
+            <span data-i18n="settings.composer.sample">给 Codex 发送消息…</span>
+            <span class="composer-effect-send" aria-hidden="true">↑</span>
+          </div>
+        </section>
+        <section id="composer-effect-options" class="composer-effect-panel" aria-labelledby="composer-idle-title">
+          <div class="composer-effect-head">
+            <div>
+              <h3 id="composer-idle-title" data-i18n="settings.composerEffect.idleTitle">空闲时</h3>
+              <small id="composer-effect-desc" data-i18n="settings.composerEffect.desc">可先预览，再决定是否启用。</small>
+            </div>
+            <input id="composer-effect-enabled" class="switch" type="checkbox" role="switch" aria-label="启用空闲时动效" data-i18n-aria="settings.composerEffect.enableAria" aria-describedby="composer-effect-desc">
+          </div>
+          <div class="option composer-effect-selection">
+            <span id="composer-idle-effect-label" data-i18n="settings.composerEffect.selection">特效</span>
+            <div class="palettes" role="group" aria-labelledby="composer-idle-effect-label">
+              <button type="button" data-composer-effect="pixels" aria-pressed="true" data-i18n="settings.composerEffect.pixels">像素浪潮</button>
+            </div>
+          </div>
+          <div id="composer-effect-sample" class="composer-effect-sample">
+            <span data-i18n="settings.composerEffect.previewHint">移动鼠标试试，再悬停到发送按钮上。</span>
+            <span id="composer-effect-sample-send" class="composer-effect-send" aria-hidden="true">↑</span>
+          </div>
+        </section>
       </div>
     </article>
     <article class="setting" id="sidebar-options">
-      <div class="setting-head"><div><h2 data-i18n="settings.sidebar.title">侧栏会话流光</h2><small data-i18n="settings.sidebar.desc">为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话流光" data-i18n-aria="settings.sidebar.title"></div>
-      <fieldset aria-label="侧栏会话流光选项" data-i18n-aria="settings.sidebar.optionsAria">
+      <div class="setting-head"><div><h2 data-i18n="settings.sidebar.title">侧栏会话动效</h2><small data-i18n="settings.sidebar.desc">为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话动效" data-i18n-aria="settings.sidebar.title"></div>
+      <fieldset aria-label="侧栏会话动效选项" data-i18n-aria="settings.sidebar.optionsAria">
         <label class="option"><span data-i18n="settings.sidebar.style">流光样式</span><select id="sidebar-style"><option value="sweep" data-i18n="settings.sidebar.styleSweep">底部扫光</option><option value="pulse-inner" data-i18n="settings.sidebar.stylePulseInner">内发光脉冲</option><option value="pulse-outside" data-i18n="settings.sidebar.stylePulseOutside">外光晕脉冲</option></select></label>
         <div class="option"><span data-i18n="settings.appearance.palette">流光配色</span><div class="palettes" role="group" aria-label="侧栏会话流光配色" data-i18n-aria="settings.sidebar.palettesAria"></div></div>
         <div class="custom-colors option" hidden><span data-i18n="settings.appearance.customColors">自定义色板</span></div>

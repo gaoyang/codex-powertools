@@ -208,8 +208,8 @@ function createMockEnv() {
   return { doc, view, settings, powerSliderGroup, powerSliderSwitch, MockElement, MockMutationObserver, MockCanvas, observers, attrsOf, listenersOf };
 }
 
-test('composer particles are opt-in, persist across reloads, and follow work in the current chat', () => {
-  const { doc, view } = createMockEnv();
+test('composer effects keep their selection and preview independently of the idle switch', () => {
+  const { doc, view, settings } = createMockEnv();
   let saved = '{"composer":false,"sidebar":false,"powerSlider":false}';
   const globals = {
     document: doc,
@@ -224,9 +224,24 @@ test('composer particles are opt-in, persist across reloads, and follow work in 
   }
   let app;
   try {
+    const choices = new Map(['pixels', 'example'].map(kind => {
+      const button = doc.createElement('button');
+      button.setAttribute('data-composer-effect', kind);
+      button.dataset.composerEffect = kind;
+      return [kind, button];
+    }));
     const toggle = doc.createElement('input');
-    toggle.setAttribute('id', 'composer-particles-toggle');
-    view.append(toggle);
+    toggle.setAttribute('id', 'composer-effect-enabled');
+    const sample = doc.createElement('div');
+    sample.setAttribute('id', 'composer-effect-sample');
+    const sampleSend = doc.createElement('span');
+    sampleSend.setAttribute('id', 'composer-effect-sample-send');
+    sample.append(sampleSend);
+    view.append(...choices.values(), toggle, sample);
+    view.host.isConnected = true;
+    settings.hidden = false;
+    const setEffect = effect => choices.get(effect).onclick();
+    const selected = () => [...choices].filter(([,button]) => button.getAttribute('aria-pressed') === 'true').map(([kind]) => kind);
     const setEnabled = enabled => {
       toggle.checked = enabled;
       toggle.onchange({ target: toggle });
@@ -246,17 +261,37 @@ test('composer particles are opt-in, persist across reloads, and follow work in 
     spinner.setAttribute('aria-label', 'Working');
     doc.body.append(composer, row);
 
-    const install = () => installAppearance(view, '', {}, null, null, null, '', null, () => ({ update() {}, dispose() {} }));
+    const targets = new Map();
+    const mount = layer => ({ update(button) { targets.set(layer, button); }, dispose() { targets.delete(layer); } });
+    const mountBeam = () => ({ update() {}, dispose() {} });
+    const install = () => installAppearance(view, '', {}, mountBeam, null, null, '', null, { pixels: mount, example: mount });
     app = install();
     app.attach();
-    const layer = () => composer.querySelector('[data-cpt-composer-particles]');
+    const findEffect = target => target.querySelector('[data-cpt-composer-effect]');
+    const layer = () => findEffect(composer);
     app.sync();
+    assert.deepEqual(selected(), ['pixels']);
     assert.equal(toggle.checked, false);
     assert.equal(layer(), null);
+    assert.equal(findEffect(sample).getAttribute('data-cpt-composer-effect'), 'pixels');
+    assert.equal(targets.get(findEffect(sample)), sampleSend);
+    assert.equal(JSON.parse(saved).composerEffect, undefined);
+    const workSample = view.querySelector('#composer-sample');
+    assert.ok(workSample.children.some(child => child.dataset.cptBeam === 'composer'), 'both samples run with their workspace effects off');
+
+    settings.hidden = true;
+    app.sync();
+    assert.equal(findEffect(sample), null);
+    settings.hidden = false;
+    app.sync();
+    assert.ok(findEffect(sample));
+
     setEnabled(true);
     const idleLayer = layer();
     assert.ok(idleLayer);
-    assert.equal(JSON.parse(saved).composerParticles, true);
+    assert.equal(targets.get(idleLayer), send);
+    assert.equal(JSON.parse(saved).composerEffect, 'pixels');
+    assert.equal(JSON.parse(saved).composerEffectEnabled, true);
     assert.equal(JSON.parse(saved).composer, false);
 
     input.textContent = 'Draft';
@@ -283,15 +318,32 @@ test('composer particles are opt-in, persist across reloads, and follow work in 
     app.sync();
     assert.ok(layer());
 
+    setEnabled(false);
+    setEffect('example');
+    assert.deepEqual(selected(), ['example']);
+    assert.equal(layer(), null);
+    assert.equal(findEffect(sample).getAttribute('data-cpt-composer-effect'), 'example');
+
     app.dispose();
     app = install();
     app.attach();
     app.sync();
-    assert.equal(toggle.checked, true);
-    assert.ok(layer());
-    setEnabled(false);
+    assert.deepEqual(selected(), ['example']);
+    assert.equal(toggle.checked, false);
     assert.equal(layer(), null);
-    assert.equal(JSON.parse(saved).composerParticles, false);
+    setEnabled(true);
+    assert.equal(layer().getAttribute('data-cpt-composer-effect'), 'example');
+
+    for (const [legacy, enabled] of [[{ composerEffect: 'off' }, false], [{ composerEffect: 'pixels' }, true], [{ composerParticles: true }, true]]) {
+      app.dispose();
+      saved = JSON.stringify({ composer: false, sidebar: false, powerSlider: false, ...legacy });
+      app = install();
+      app.attach();
+      app.sync();
+      assert.deepEqual(selected(), ['pixels']);
+      assert.equal(toggle.checked, enabled);
+      assert.equal(Boolean(layer()), enabled);
+    }
   } finally {
     app?.dispose();
     for (const key of Object.keys(globals)) {
@@ -310,10 +362,15 @@ test('power-slider CSS includes circular particles, @property stops, and no :has
   assert.ok(circleCount >= 10, 'expected circular particles in both particle SVG strips');
 });
 
-test('overview settings include power-slider toggle, live preview, and trailing-spinner sidebar preview', async () => {
+test('overview settings contain the composer effect selector and effect previews', async () => {
   const html = await readFile(new URL('../desktop/overview.html', import.meta.url), 'utf8');
-  assert.match(html, /<label for="composer-particles-toggle"[^>]*>输入框粒子动效<\/label>/);
-  assert.match(html, /<input id="composer-particles-toggle"[^>]*role="switch"[^>]*>/);
+  const composer = html.match(/<article[^>]*id="composer-settings"[\s\S]*?<\/article>/)?.[0];
+  assert.ok(composer, 'a single card contains both composer states');
+  assert.match(composer, /<h2[^>]*>输入框动效<\/h2>/);
+  assert.match(composer, /<section id="composer-options"[\s\S]*?<h3[^>]*>工作时<\/h3>[\s\S]*?role="switch"[\s\S]*?id="composer-sample" class="composer-effect-sample"[\s\S]*?<\/section>/);
+  assert.match(composer, /<section id="composer-effect-options"[\s\S]*?<h3[^>]*>空闲时<\/h3>[\s\S]*?id="composer-effect-enabled"[^>]*role="switch"[\s\S]*?id="composer-effect-sample" class="composer-effect-sample"[\s\S]*?<\/section>/);
+  assert.match(composer, /class="palettes" role="group" aria-labelledby="composer-idle-effect-label">\s*<button[^>]*data-composer-effect="pixels"[^>]*>像素浪潮<\/button>/);
+  assert.match(html, /id="sidebar-options"[\s\S]*?<h2[^>]*>侧栏会话动效<\/h2>/);
   assert.match(html, /id="power-slider-options"[\s\S]*?<h2[^>]*>滑动块粒子动效<\/h2>[\s\S]*?role="switch"[^>]*aria-label="滑动块粒子动效"/);
   assert.match(html, /id="power-slider-sample"[^>]*data-model-picker-power-slider[\s\S]*?class="Track-sample"[\s\S]*?class="Range-sample"[\s\S]*?class="ThumbScale-sample"[\s\S]*?class="ThumbInput-sample"[\s\S]*?id="power-slider-fast"/);
   assert.match(html, /id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title"[^>]*>优化侧栏会话流光与设置面板，这里是示例<\/span><span class="sample-thread-time"[^>]*>刚刚<\/span><span class="sample-thread-spinner"/);
