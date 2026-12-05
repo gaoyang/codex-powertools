@@ -29,9 +29,11 @@
 
 ![概览面板](docs/assets/overview.png)
 
-### 输入框流光
+### 输入框动效
 
-![输入框流光动效](docs/assets/textbox.gif)
+| 流光 | 像素浪潮 |
+| :---: | :---: |
+| <img src="docs/assets/textbox.gif" alt="输入框边缘流光" width="400" /> | <img src="docs/assets/pixel-tide.gif" alt="像素浪潮随鼠标游动并流入发送按钮" width="400" /> |
 
 ### 模型滑动块粒子动效
 
@@ -152,7 +154,8 @@ npm run desktop:preview -- --local-url http://127.0.0.1:11434/v1 --local-model M
 
 ## 参考实现
 
-输入框复用了 Agy 的 WebGL 边缘着色器，侧栏复用了扫光遮罩、三光斑脉冲与色板参数。宿主定位、运行状态识别、用量适配和设置存储按 Codex 实现。参考版本为 [Agy Powertools 的 7614efa 提交](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa)，保留了[上游 MIT 许可证](desktop/vendor/agy/LICENSE)。
+- 流光 — [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa)
+- 像素浪潮 — [Jakub Antalík 在 X 上的帖子](https://x.com/Jakubantalik/status/2123457524070273426)
 
 ## 验证
 
@@ -164,4 +167,4 @@ npm test
 
 ## 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。部分着色器与动效参数参考自 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)，其上游许可证保留于 [desktop/vendor/agy/LICENSE](desktop/vendor/agy/LICENSE)。
+本项目基于 [MIT License](LICENSE) 开源。

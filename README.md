@@ -29,9 +29,11 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ![Overview Dashboard](docs/assets/overview.png)
 
-### Composer Beam
+### Composer Effects
 
-![Composer Beam](docs/assets/textbox.gif)
+| Beam | Pixel Tide |
+| :---: | :---: |
+| <img src="docs/assets/textbox.gif" alt="Composer beam" width="400" /> | <img src="docs/assets/pixel-tide.gif" alt="Pixel Tide follows the cursor and flows into the send button" width="400" /> |
 
 ### Model Picker Power Slider
 
@@ -153,7 +155,8 @@ Total local usage aggregates daily Codex logs together with still-present tempor
 
 ## Reference Implementation
 
-The composer reuses Agy's WebGL edge shader, and the sidebar reuses its sweep mask, three-orb pulse, and palette definitions. Host discovery, activity detection, usage adaptation, and settings storage are implemented for Codex. Based on [Agy Powertools commit 7614efa](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa), retaining its [upstream MIT License](desktop/vendor/agy/LICENSE).
+- Beam — [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools/tree/7614efa)
+- Pixel Tide — [Jakub Antalík’s post on X](https://x.com/Jakubantalik/status/2123457524070273426)
 
 ## Verification
 
@@ -165,4 +168,4 @@ Tests run against fixture data in temporary directories covering per-turn and cu
 
 ## License
 
-This project is open-sourced under the [MIT License](LICENSE). Selected shaders and visual parameters are adapted from [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools), whose upstream license is preserved in [desktop/vendor/agy/LICENSE](desktop/vendor/agy/LICENSE).
+This project is open-sourced under the [MIT License](LICENSE).
