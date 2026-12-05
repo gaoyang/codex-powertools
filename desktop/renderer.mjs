@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -742,7 +742,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const mergedReport = () => withLiveQuota(report);
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view, mergedReport(), i18n);
-  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n);
+  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,mountParticles);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
   const overviewReport = () => withLiveQuota(usage === 'current' ? currentReport : report);
@@ -919,7 +919,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','title','role','data-app-action-sidebar-thread-active','class'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const api = {

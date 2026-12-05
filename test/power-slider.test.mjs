@@ -88,6 +88,11 @@ function createMockEnv() {
       this.parentNode = null;
     }
     matches(sel) {
+      if (sel === '[role="status"][aria-label]') return this.getAttribute('role') === 'status' && this.hasAttribute('aria-label');
+      if (sel.startsWith('button:is(')) {
+        return this.tagName === 'BUTTON' && [...sel.matchAll(/\[([^=]+)="([^"]+)"\]/g)]
+          .some(([,name,value]) => this.getAttribute(name) === value);
+      }
       if (sel === '[data-model-picker-power-slider]') return this.hasAttribute('data-model-picker-power-slider');
       if (sel === '[data-fast-mode]') return this.hasAttribute('data-fast-mode');
       if (sel === '[role="slider"], [class^="ThumbInput-"]') {
@@ -114,6 +119,7 @@ function createMockEnv() {
       if (sel === 'fieldset' || sel === 'output' || sel === 'input' || sel === 'style') return this.tagName === sel.toUpperCase();
       if (sel === '[data-palette]') return this.hasAttribute('data-palette');
       if (sel === '[data-power-tier]') return this.hasAttribute('data-power-tier');
+      if (/^\[[\w-]+\]$/.test(sel)) return this.hasAttribute(sel.slice(1, -1));
       return false;
     }
     closest(sel) {
@@ -136,6 +142,7 @@ function createMockEnv() {
       return out;
     }
     querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+    attachShadow() { return new MockElement('div'); }
     animate(keyframes, opts) {
       const anim = {
         keyframes,
@@ -201,6 +208,99 @@ function createMockEnv() {
   return { doc, view, settings, powerSliderGroup, powerSliderSwitch, MockElement, MockMutationObserver, MockCanvas, observers, attrsOf, listenersOf };
 }
 
+test('composer particles are opt-in, persist across reloads, and follow work in the current chat', () => {
+  const { doc, view } = createMockEnv();
+  let saved = '{"composer":false,"sidebar":false,"powerSlider":false}';
+  const globals = {
+    document: doc,
+    window: { addEventListener() {}, removeEventListener() {} },
+    localStorage: { getItem: () => saved, setItem: (_key, value) => { saved = value; } },
+    CSSStyleSheet: class { replaceSync() {} },
+    getComputedStyle: () => ({ color: '#367ff5', colorScheme: 'dark', position: 'relative' })
+  };
+  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  let app;
+  try {
+    const toggle = doc.createElement('input');
+    toggle.setAttribute('id', 'composer-particles-toggle');
+    view.append(toggle);
+    const setEnabled = enabled => {
+      toggle.checked = enabled;
+      toggle.onchange({ target: toggle });
+    };
+    const composer = doc.createElement('div');
+    composer.setAttribute('data-codex-composer-root', '');
+    composer.dataset.composerPlacement = 'thread';
+    const input = doc.createElement('div');
+    input.setAttribute('data-codex-composer', '');
+    const send = doc.createElement('button');
+    send.setAttribute('aria-label', 'Send');
+    composer.append(input, send);
+    const row = doc.createElement('div');
+    row.setAttribute('data-app-action-sidebar-thread-row', '');
+    const spinner = doc.createElement('span');
+    spinner.setAttribute('role', 'status');
+    spinner.setAttribute('aria-label', 'Working');
+    doc.body.append(composer, row);
+
+    const install = () => installAppearance(view, '', {}, null, null, null, '', null, () => ({ update() {}, dispose() {} }));
+    app = install();
+    app.attach();
+    const layer = () => composer.querySelector('[data-cpt-composer-particles]');
+    app.sync();
+    assert.equal(toggle.checked, false);
+    assert.equal(layer(), null);
+    setEnabled(true);
+    const idleLayer = layer();
+    assert.ok(idleLayer);
+    assert.equal(JSON.parse(saved).composerParticles, true);
+    assert.equal(JSON.parse(saved).composer, false);
+
+    input.textContent = 'Draft';
+    send.setAttribute('aria-busy', 'true');
+    const attachment = doc.createElement('span');
+    attachment.setAttribute('data-composer-attachment-pill', '');
+    composer.append(attachment);
+    row.append(spinner);
+    app.sync();
+    assert.equal(layer(), idleLayer);
+
+    row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+    app.sync();
+    assert.equal(layer(), null);
+    composer.dataset.composerPlacement = 'home';
+    app.sync();
+    assert.ok(layer());
+    composer.dataset.composerPlacement = 'thread';
+    spinner.remove();
+    send.setAttribute('aria-label', 'Stop');
+    app.sync();
+    assert.equal(layer(), null);
+    send.setAttribute('aria-label', 'Send');
+    app.sync();
+    assert.ok(layer());
+
+    app.dispose();
+    app = install();
+    app.attach();
+    app.sync();
+    assert.equal(toggle.checked, true);
+    assert.ok(layer());
+    setEnabled(false);
+    assert.equal(layer(), null);
+    assert.equal(JSON.parse(saved).composerParticles, false);
+  } finally {
+    app?.dispose();
+    for (const key of Object.keys(globals)) {
+      if (previous[key]) Object.defineProperty(globalThis, key, previous[key]);
+      else delete globalThis[key];
+    }
+  }
+});
+
 test('power-slider CSS includes circular particles, @property stops, and no :has()', async () => {
   const css = await readFile(new URL('../desktop/power-slider.css', import.meta.url), 'utf8');
   assert.match(css, /@property --cpt-power-c0/);
@@ -212,6 +312,8 @@ test('power-slider CSS includes circular particles, @property stops, and no :has
 
 test('overview settings include power-slider toggle, live preview, and trailing-spinner sidebar preview', async () => {
   const html = await readFile(new URL('../desktop/overview.html', import.meta.url), 'utf8');
+  assert.match(html, /<label for="composer-particles-toggle"[^>]*>输入框粒子动效<\/label>/);
+  assert.match(html, /<input id="composer-particles-toggle"[^>]*role="switch"[^>]*>/);
   assert.match(html, /id="power-slider-options"[\s\S]*?<h2[^>]*>滑动块粒子动效<\/h2>[\s\S]*?role="switch"[^>]*aria-label="滑动块粒子动效"/);
   assert.match(html, /id="power-slider-sample"[^>]*data-model-picker-power-slider[\s\S]*?class="Track-sample"[\s\S]*?class="Range-sample"[\s\S]*?class="ThumbScale-sample"[\s\S]*?class="ThumbInput-sample"[\s\S]*?id="power-slider-fast"/);
   assert.match(html, /id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title"[^>]*>优化侧栏会话流光与设置面板，这里是示例<\/span><span class="sample-thread-time"[^>]*>刚刚<\/span><span class="sample-thread-spinner"/);

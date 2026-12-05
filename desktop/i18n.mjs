@@ -146,6 +146,8 @@ export const MESSAGES = {
     'settings.composer.palettesAria': '输入框流光配色',
     'settings.composer.speedAria': '输入框流光速度',
     'settings.composer.sample': '给 Codex 发送消息…',
+    'settings.composerParticles.title': '输入框粒子动效',
+    'settings.composerParticles.desc': '当前对话空闲时，在输入框底部显示会响应鼠标的像素粒子。',
 
     'settings.sidebar.title': '侧栏会话流光',
     'settings.sidebar.desc': '为侧栏中正在工作的会话显示动效。',
@@ -366,6 +368,8 @@ export const MESSAGES = {
     'settings.composer.palettesAria': 'Composer beam palette',
     'settings.composer.speedAria': 'Composer beam speed',
     'settings.composer.sample': 'Send a message to Codex…',
+    'settings.composerParticles.title': 'Composer particle effects',
+    'settings.composerParticles.desc': 'Show mouse-responsive pixel particles at the bottom of the composer when the current chat is idle.',
 
     'settings.sidebar.title': 'Sidebar thread beam',
     'settings.sidebar.desc': 'Highlight active working threads in the sidebar with animated glow.',

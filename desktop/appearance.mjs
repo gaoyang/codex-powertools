@@ -1,8 +1,8 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, mountParticles) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
-  const defaults = { composer:true, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
+  const defaults = { composer:true, composerParticles:false, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
@@ -27,6 +27,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     if (Array.isArray(value?.custom) && value.custom.length === 3 && value.custom.every(c => /^#[a-f0-9]{6}$/i.test(c))) settings.custom = value.custom;
     if (['sweep','pulse-inner','pulse-outside'].includes(value?.sidebarStyle)) settings.sidebarStyle = value.sidebarStyle;
+    if (typeof value?.composerParticles === 'boolean') settings.composerParticles = value.composerParticles;
     if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
   }
   load();
@@ -56,15 +57,18 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function create(target, kind) {
     const layer = document.createElement('span');
     layer.setAttribute('aria-hidden','true');
-    layer.dataset.cptBeam = kind;
+    if (kind === 'particles') layer.setAttribute('data-cpt-composer-particles','');
+    else layer.dataset.cptBeam = kind;
     layer.style.cssText = 'position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;display:block';
     const style = getComputedStyle(target);
     if (kind === 'composer' && style.overflow !== 'visible') layer.style.overflow = 'clip';
+    if (kind === 'particles') layer.style.overflow = 'clip';
     if (style.position === 'static') target.setAttribute('data-cpt-beam-position','');
     target.append(layer);
     const root = layer.attachShadow({ mode:'open' });
-    let composer;
+    let composer, particles;
     if (kind === 'composer') composer = mountComposer(root, createProgram);
+    else if (kind === 'particles') particles = mountParticles(layer, root);
     else {
       root.adoptedStyleSheets = [sheet];
       const body = document.createElement('span');
@@ -77,16 +81,22 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       }
       root.append(body);
     }
-    return { layer, composer, signature:'' };
+    return { layer, kind, composer, particles, signature:'' };
   }
   function remove(target, entry) {
     entry.composer?.dispose();
+    entry.particles?.dispose();
     entry.layer.remove();
     target.removeAttribute('data-cpt-beam-position');
     decorations.delete(target);
   }
   const workingRow = '[data-app-action-sidebar-thread-row]';
   const stop = 'button:is([aria-label="Stop"],[aria-label="停止"],[aria-label="停止生成"],[data-testid="stop-button"])';
+  const send = 'button:is([data-testid="send-button"],[aria-label="Send"],[aria-label="发送"],[type="submit"])';
+  const primaryAction = 'button:not([data-composer-voice-start]):has(> svg.icon-primary-action)';
+  const editor = 'textarea,[contenteditable="true"]';
+  const codexEditor = '[data-codex-composer]';
+  const composerRoot = '[data-codex-composer-root]';
   const sliders = new Map();
   const webglGuardKey = Symbol.for('codex-powertools.power-slider-webgl-guard');
   let webglGuarded = false;
@@ -303,14 +313,22 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     // Codex uses role=status on the working spinner. Other row indicators use role=img or plain text.
     const running = rows.filter(row => row.querySelector('[role="status"][aria-label]'));
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
-    if (settings.composer) {
-      for (const root of document.querySelectorAll('[data-codex-composer-root]')) {
-        if (!force.composer && !active && !root.querySelector(stop)) continue;
-        // The home composer rounds its body. A thread rounds the surrounding scroll container.
-        const surface = root.querySelector('[data-composer-surface-variant]');
-        const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
-          root.querySelector('[data-composer-body]') || root.querySelector('[data-composer-input]') || root;
-        if (frame.querySelector('textarea,[contenteditable="true"]')) wanted.set(frame,'composer');
+    const particleButtons = new Map();
+    for (const root of document.querySelectorAll(composerRoot)) {
+      const working = Boolean(root.querySelector(stop)) || (active && root.dataset.composerPlacement !== 'home');
+      const beam = settings.composer && (working || force.composer);
+      if (!beam && (!settings.composerParticles || !mountParticles || working)) continue;
+      // The home composer rounds its body. A thread rounds the surrounding scroll container.
+      const surface = root.querySelector('[data-composer-surface-variant]');
+      const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
+        root.querySelector('[data-composer-body]') || root.querySelector('[data-composer-input]') || root;
+      const codexInput = frame.querySelector(codexEditor);
+      const input = codexInput ?? frame.querySelector(editor);
+      if (!input) continue;
+      if (beam) wanted.set(frame,'composer');
+      else if (codexInput?.checkVisibility() && !codexInput.closest('[inert]')) {
+        wanted.set(frame,'particles');
+        particleButtons.set(frame,frame.querySelector(send) ?? frame.querySelector(primaryAction));
       }
     }
     if (settings.sidebar) {
@@ -322,12 +340,18 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         if (settings[kind] && sample(kind).checkVisibility()) wanted.set(sample(kind),kind);
       }
     }
-    for (const [target, entry] of decorations) if (!wanted.has(target) || entry.layer.parentNode !== target) remove(target, entry);
+    for (const [target, entry] of decorations) {
+      if (wanted.get(target) !== entry.kind || entry.layer.parentNode !== target) remove(target, entry);
+    }
     if (!wanted.size) return;
     const dark = document.documentElement.classList.contains('dark') || getComputedStyle(probe).colorScheme === 'dark';
     for (const [target, kind] of wanted) {
       const entry = decorations.get(target) || create(target,kind);
       decorations.set(target,entry);
+      if (entry.particles) {
+        entry.particles.update(particleButtons.get(target),dark);
+        continue;
+      }
       const palette = settings[kind+'Palette'] === 'sync' ? settings.composerPalette : settings[kind+'Palette'];
       const stops = colors(palette), speed = settings[kind+'Speed'] / 100;
       const signature = [palette, stops, speed, settings.sidebarStyle, dark].join('|');
@@ -349,6 +373,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
   }
   let refreshPowerSampleLabel = () => {};
+  const composerParticlesSwitch = view.querySelector('#composer-particles-toggle');
   function paint() {
     for (const kind of ['composer','sidebar']) {
       const group = view.querySelector('#' + kind + '-options');
@@ -376,6 +401,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         : tr('settings.appearance.previewStart', '在工作区预览');
       preview.setAttribute('aria-pressed', force[kind]);
     }
+    if (composerParticlesSwitch) composerParticlesSwitch.checked = settings.composerParticles;
     const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
@@ -394,6 +420,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     paint();
   }
+  if (composerParticlesSwitch) composerParticlesSwitch.onchange = e => save('composerParticles', e.target.checked);
   for (const kind of ['composer','sidebar']) {
     const group = view.querySelector('#' + kind + '-options');
     group.querySelector('input[type=checkbox]').onchange = e => save(kind, e.target.checked);

@@ -16,6 +16,7 @@ import { MESSAGES, installI18n, readCodexLocale } from './i18n.mjs';
 import { createCycleRunner } from './quota-cycle.mjs';
 import { installLiveQuota } from './live-quota.mjs';
 import { mountComposerBeam } from './composer-beam.mjs';
+import { mountComposerParticles } from './composer-particles.mjs';
 import { createBeamProgram } from './vendor/agy/composer-gl.mjs';
 
 async function localHomes(current, home) {
@@ -53,7 +54,7 @@ export async function createSidebarMounter(values = {}) {
     values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles];
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
