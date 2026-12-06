@@ -34,9 +34,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   host.lang = i18n.locale;
   const view = host.attachShadow({ mode: 'open' });
   view.innerHTML = payload.template;
+  // Local chats can share a workspace frame whose active page is nested inside it.
+  const workspacePage = ':is([data-app-shell-active-page], [data-app-shell-shared-local-frame])';
   const style = document.createElement('style');
   style.textContent = `
-    [data-app-shell-workspace]:has(> #codex-powertools-report) > [data-app-shell-active-page]{display:none!important}
+    [data-app-shell-workspace]:has(> #codex-powertools-report) > ${workspacePage}{display:none!important}
     #codex-powertools-entry{-webkit-app-region:no-drag;display:flex;align-items:center;justify-content:center}
     #codex-powertools-entry:not([data-variant]){
       flex:none;width:36px;height:36px;
@@ -834,7 +836,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   function open() {
     hideTip();
     const workspace = entry.closest('[data-app-shell-workspace]');
-    if (!workspace?.querySelector(':scope > [data-app-shell-active-page]')) return;
+    if (!workspace?.querySelector(`:scope > ${workspacePage}`)) return;
     workspace.append(host);
     liveQuota.sync(true);
     appearance.sync();

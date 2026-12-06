@@ -21,11 +21,11 @@ export function mountComposerParticles(layer, root) {
   const ease = n => n * n * (3 - 2 * n);
   const pitch = 5;
   const rowCount = 9;
-  const crossings = [2.65, 3.15, 2.35, 2.85];
-  const cycleLength = crossings.reduce((sum, duration) => sum + duration, 0);
   const columns = [];
   let w = 0, h = 0, frame = 0, time = 0, lastTime = 0;
   let tick = 0;
+  let crossingStart = -1.05, duration = 2.65, previousDuration = duration;
+  let fromLeft = true, drift = 0;
   let visible = false, dark = false, send = null;
   let pointer = null, attractor = null, sink = null, capture = 0;
   let firstArrival = null, charge = 0, chargedAt = null, pressedAt = null;
@@ -70,24 +70,26 @@ export function mountComposerParticles(layer, root) {
   }
 
   function wavePosition(t) {
-    let age = (t + 1.05) % cycleLength;
-    let crossing = 0;
-    while (age >= crossings[crossing]) {
-      age -= crossings[crossing];
-      crossing++;
+    while (t - crossingStart >= duration) {
+      crossingStart += duration;
+      previousDuration = duration;
+      duration = 2.30 + Math.random() * 0.90;
+      drift = (Math.random() - 0.5) * 0.12;
+      fromLeft = !fromLeft;
     }
-    const fromLeft = crossing % 2 === 0;
+    const age = t - crossingStart;
     // Keep moving after impact while the crest finishes rolling up the wall.
-    const elapsed = age / crossings[crossing];
+    const elapsed = age / duration;
     const rebound = ease(clamp(elapsed / 0.57));
     const surge = clamp((elapsed - 0.58) / 0.42) ** 2;
-    const distance = 0.46 * elapsed + 0.26 * rebound + 0.28 * surge;
+    // Vary the pace mid-crossing without shifting either turnaround point.
+    const distance = 0.46 * elapsed + 0.26 * rebound + 0.28 * surge + drift * Math.sin(Math.PI * elapsed) ** 2;
     const center = 0.10 + 0.80 * (fromLeft ? distance : 1 - distance);
-    const remaining = crossings[crossing] - age;
+    const remaining = duration - age;
     const approaching = remaining < 0.64;
     const wallLeft = approaching ? !fromLeft : fromLeft;
     const bend = approaching ? ease(1 - remaining / 0.64) : 1 - ease(clamp(age / 0.78));
-    const impact = crossings[0] / (approaching ? crossings[crossing] : crossings.at(crossing - 1));
+    const impact = 2.65 / (approaching ? duration : previousDuration);
     return { center, wallLeft, bend, impact };
   }
 
@@ -293,8 +295,8 @@ export function mountComposerParticles(layer, root) {
     else if (charge < 0.86) chargedAt = null;
     if (sink && charge > 0.005) drawSendCharge(sink, colors, t, press, absorbing);
     if (!reduced) frame = requestAnimationFrame(draw);
+    const { center: waveCenter, wallLeft, bend: waveBend, impact } = wavePosition(time);
     if (capture === 1) return;
-    const { center: waveCenter, wallLeft, bend: waveBend, impact } = wavePosition(t);
     const waveWidth = 0.31 + 0.025 * Math.sin(t * 1.8);
     const bend = reduced ? 0 : waveBend;
     const glow = (1 - capture) ** 3 * (dark ? 1 : 0.55);
