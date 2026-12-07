@@ -21,7 +21,7 @@ openssl pkey -in ~/powertools-release-private.pem -pubout -out release.pub
 
 ## 每次发布
 
-1. 在 `main` 上更新 `package.json` 的 `version`，同步更新 `README.md` 与 `README.zh-CN.md` 手动安装命令中的最新正式版本标签（以及本次发布的对外功能说明），运行 `npm test`。用独立的测试配置验收正在生成的回复、输入草稿和多窗口重新挂载。
+1. 在 `main` 上更新 `package.json` 的 `version`，同步更新 `README.md` 与 `README.en.md` 手动安装命令中的最新正式版本标签（以及本次发布的对外功能说明），运行 `npm test`。用独立的测试配置验收正在生成的回复、输入草稿和多窗口重新挂载。
 2. 提交版本变更并在该提交上打正式标签、推送到远端：
 
    ```sh
