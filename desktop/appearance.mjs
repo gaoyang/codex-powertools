@@ -246,10 +246,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         : null;
 
       // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
+      // Newer pickers translate the enclosing rail, leaving ThumbScale stationary within it.
+      const thumbRail = thumb.closest('[class^="ThumbRail-"]');
       let lastEdge = '';
       const syncEdge = () => {
         let edge = thumb.style.left;
-        if (!edge && thumb.style.transform) {
+        if (!edge && (thumbRail || thumb.style.transform)) {
           const track = range.parentNode.getBoundingClientRect();
           const handle = thumb.getBoundingClientRect();
           if (track.width > 0) edge = 100 * Math.max(0, Math.min(1, (handle.left + handle.width / 2 - track.left) / track.width)) + '%';
@@ -302,7 +304,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       syncEdge();
       syncState();
       const thumbObserver = new MutationObserver(syncEdge);
-      thumbObserver.observe(thumb, { attributes: true, attributeFilter: ['style'] });
+      const positionOptions = { attributes: true, attributeFilter: ['style'] };
+      thumbObserver.observe(thumb, positionOptions);
+      if (thumbRail) thumbObserver.observe(thumbRail, positionOptions);
       const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncEdge) : null;
       trackObserver?.observe(range.parentNode);
       const stateObserver = new MutationObserver(syncState);

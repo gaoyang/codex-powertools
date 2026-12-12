@@ -102,6 +102,7 @@ function createMockEnv() {
       if (sel === '[class^="Track-"] > [class^="Range-"]') {
         return this.className.startsWith('Range-') && Boolean(this.parentNode?.className.startsWith('Track-'));
       }
+      if (sel === '[class^="ThumbRail-"]') return this.className.startsWith('ThumbRail-');
       if (sel === '[class^="TickRail-"]') return this.className.startsWith('TickRail-');
       if (sel === '[class^="Tick-"]') return this.className.startsWith('Tick-');
       if (sel === '[class^="VisualThumbRail-"] > [class^="ThumbScale-"]') {
@@ -471,6 +472,18 @@ test('power slider updates tier colors, particle speed, GPU transforms, and bloc
     thumb.getBoundingClientRect = () => ({ left: 50, width: 20 });
     for (const observer of observers) observer.trigger(thumb);
     assert.equal(clip.style.transform, 'translate3d(calc(50% - 100%),0,0)');
+
+    // New picker moves the entire rail, leaving the thumb's inline style unchanged.
+    thumb.style.transform = '';
+    const haloClip = root.querySelector('.cpt-power-halo').querySelector('.cpt-power-clip');
+    for (const center of [75, 50, 25]) {
+      thumbRail.style.transform = `translateX(${center}%)`;
+      thumb.getBoundingClientRect = () => ({ left: 10 + center - 14, width: 28 });
+      for (const observer of observers) observer.trigger(thumbRail);
+      assert.equal(clip.style.transform, `translate3d(calc(${center}% - 100%),0,0)`);
+      assert.equal(surface.style.transform, `translate3d(calc(100% - ${center}%),0,0)`);
+      assert.equal(haloClip.style.transform, clip.style.transform);
+    }
 
     // Stepping through tiers 0 -> 1 -> 2 -> 3 produces distinct colors and strictly faster particles.
     const tierColors = [];
