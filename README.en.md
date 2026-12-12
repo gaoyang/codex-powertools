@@ -48,7 +48,7 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ### Sidebar Entry
 
-Click the dashboard icon in the left sidebar to open Codex Powertools (click again or press `Esc` to return):
+Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon shown below.
 
 <p align="center">
   <img src="docs/assets/entry.png" alt="Sidebar Entry" width="280" />

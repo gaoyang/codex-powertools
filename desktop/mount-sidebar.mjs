@@ -8,7 +8,7 @@ import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
 import { readBuildInfo } from './release-format.mjs';
 import { runOnCodexPages } from './cdp.mjs';
-import { installSidebar } from './renderer.mjs';
+import { installSidebar, mountEntry } from './renderer.mjs';
 import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
 import { installAppearance } from './appearance.mjs';
@@ -54,7 +54,7 @@ export async function createSidebarMounter(values = {}) {
     values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountEntry];
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;

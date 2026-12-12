@@ -519,7 +519,7 @@ export function installI18n(messages, initialHostLocale) {
 
   function detectUiLocale() {
     if (typeof document === 'undefined') return null;
-    const rail = document.querySelector?.('[data-app-navigation-rail]');
+    const rail = document.querySelector?.('[data-app-navigation-rail]') ?? document.querySelector?.('#app-shell-sidebar');
     if (!rail) return null;
     const buttons = rail.querySelectorAll?.('[data-sidebar-destination]') ?? [];
     let hasCjk = false;

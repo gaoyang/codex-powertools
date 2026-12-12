@@ -48,7 +48,7 @@
 
 ### 侧栏入口
 
-点击左侧导航栏中的仪表盘图标即可打开 Codex Powertools（再次点击或按 `Esc` 返回原工作区）：
+在新版侧栏中，点击「更多」下方的 **Powertools** 即可打开仪表盘。再次点击或按 `Esc` 返回原工作区。旧版窄侧栏仍使用下图中的仪表盘图标。
 
 <p align="center">
   <img src="docs/assets/entry.png" alt="侧栏入口引导" width="280" />

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSidebarMounter, probeSidebar } from '../desktop/mount-sidebar.mjs';
-import { installSidebar } from '../desktop/renderer.mjs';
+import { installSidebar, mountEntry } from '../desktop/renderer.mjs';
 
 test('createSidebarMounter probes lightly within cache TTL and reinjects on reload or refresh', async () => {
   let clock = Date.parse('2026-12-02T00:00:00Z');
@@ -14,7 +14,7 @@ test('createSidebarMounter probes lightly within cache TTL and reinjects on relo
     localHomes: async () => ['/tmp/home-a', '/tmp/home-b'],
     now: () => new Date(clock),
     buildReport: async ({ now }) => ({ generatedAt: now.toISOString() }),
-    runOnPages: async (_port, fn, arg) => {
+    runOnPages: async (_port, fn, arg, helpers) => {
       calls.push(fn.name);
       if (fn === probeSidebar) {
         if (!pageState || pageState.instance !== arg.instance) {
@@ -25,6 +25,7 @@ test('createSidebarMounter probes lightly within cache TTL and reinjects on relo
         return [{ mounted: true, visible: true, upToDate }];
       }
       assert.equal(fn, installSidebar);
+      assert.equal(helpers.at(-1), mountEntry);
       pageState = {
         instance: arg.instance,
         generatedAt: arg.report.generatedAt,
@@ -103,4 +104,36 @@ test('managed windows receive update status and forward panel actions even when 
   await mount();
   await mount();
   assert.deepEqual(actions, [['download', '0.2.0']]);
+});
+
+test('sidebar entry follows More across rerenders and falls back to the last destination', () => {
+  const mount = new Function('return (' + mountEntry.toString() + ')')();
+  const placements = [];
+  function item(textContent, destination = false) {
+    return {
+      className: 'native-row', closest: () => null, getAttribute: () => null,
+      hasAttribute: key => destination && key === 'data-sidebar-destination',
+      querySelector: () => ({ textContent }),
+      after(button) { this.nextElementSibling = button; placements.push(textContent); }
+    };
+  }
+  const entry = {
+    toggleAttribute() {}, removeAttribute() {},
+    replaceChildren(child) { this.firstElementChild = child; }
+  };
+  const row = { replaceChildren(...children) { this.children = children; } };
+  const entryIcon = {}, label = {};
+  const plugins = item('Plugins', true);
+  let items = [plugins, item('More')];
+  const sidebar = { querySelectorAll: () => items };
+  const sync = () => mount({ sidebar, entry, row, label, entryIcon, hideTip() {} });
+  sync();
+  sync();
+  assert.deepEqual(row.children, [entryIcon, label]);
+  assert.equal(entry.className, 'native-row');
+  items = [plugins, item('更多'), entry];
+  sync();
+  items = [plugins, entry];
+  sync();
+  assert.deepEqual(placements, ['More', '更多', 'Plugins']);
 });

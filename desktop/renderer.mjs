@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -40,17 +40,20 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   style.textContent = `
     [data-app-shell-workspace]:has(> #codex-powertools-report) > ${workspacePage}{display:none!important}
     #codex-powertools-entry{-webkit-app-region:no-drag;display:flex;align-items:center;justify-content:center}
-    #codex-powertools-entry:not([data-variant]){
+    #codex-powertools-entry:not([data-menu-row],[data-variant]){
       flex:none;width:36px;height:36px;
       padding:0;color:var(--color-text-secondary,inherit);border:0;border-radius:8px;cursor:pointer
     }
-    #codex-powertools-entry:not([data-variant],[aria-current="page"]):is(:hover,:focus-visible){
+    #codex-powertools-entry:not([data-menu-row],[data-variant],[aria-current="page"]):is(:hover,:focus-visible){
       background:var(--color-token-list-hover-background,rgba(128,128,128,.1));color:var(--color-text-primary,inherit)
     }
-    #codex-powertools-entry:not([data-variant]):focus-visible{
+    #codex-powertools-entry:not([data-menu-row],[data-variant]):focus-visible{
       outline:2px solid var(--color-token-focus-border,#367ff5);outline-offset:2px
     }
-    #codex-powertools-entry[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
+    #codex-powertools-entry[data-menu-row]{justify-content:flex-start;width:100%;min-height:var(--height-token-row,30px)}
+    #codex-powertools-entry[data-menu-row] .entry-icon svg{width:var(--control-icon-size-xs,16px);height:var(--control-icon-size-xs,16px)}
+    #codex-powertools-entry[data-menu-row][aria-current="page"]{background:var(--color-token-list-hover-background,rgba(128,128,128,.12));font-weight:500}
+    #codex-powertools-entry:not([data-menu-row])[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
     #codex-powertools-entry .entry-icon{position:relative;display:inline-flex}
     #codex-powertools-entry[data-update-ready] .entry-icon::after{content:"";position:absolute;right:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa);pointer-events:none}
     #codex-powertools-entry-tip{
@@ -77,7 +80,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   let tipTimer;
   function showTip() {
     clearTimeout(tipTimer);
-    if (!entry.isConnected) return;
+    if (!entry.isConnected || (entry.hasAttribute('data-menu-row') && !entry.hasAttribute('data-update-ready'))) return;
     document.body.append(tip);
     const rect = entry.getBoundingClientRect();
     const height = tip.offsetHeight;
@@ -116,7 +119,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const entryIcon = document.createElement('span');
   entryIcon.className = 'entry-icon';
   entryIcon.append(glyph(gauge));
-  entry.append(entryIcon);
+  const label = document.createElement('span');
+  label.className = 'text-fade-truncate';
+  label.textContent = 'Powertools';
+  const row = document.createElement('span');
+  row.className = 'flex min-w-0 flex-1 items-center gap-nav-row-content text-base';
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
   let pendingUpdate, lastUpdate, currentUpdate;
@@ -874,42 +881,22 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     entry.focus();
   });
   let frame = 0;
-  let observedRail = null;
-  const railObserver = new MutationObserver(schedule);
+  let observedNav = null;
+  const navObserver = new MutationObserver(schedule);
   function mount() {
     frame = 0;
     const rail = document.querySelector('[data-app-navigation-rail]');
-    if (rail !== observedRail) {
-      railObserver.disconnect();
-      observedRail = rail;
-      if (rail) {
-        railObserver.observe(rail, {
-          subtree: true,
-          childList: true,
-          characterData: true,
-          attributes: true,
-          attributeFilter: ['aria-label', 'title']
-        });
-      }
+    const sidebar = document.querySelector('#app-shell-sidebar');
+    const nav = rail ?? sidebar;
+    if (nav !== observedNav) {
+      navObserver.disconnect();
+      observedNav = nav;
+      if (nav) navObserver.observe(nav, { subtree: true, characterData: true });
     }
     i18n.sync();
     liveQuota.sync();
     appearance.sync();
-    const anchor = rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
-      ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
-      ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
-    if (!anchor) { hideTip(); entry.remove(); return; }
-    const nativeButton = 'button[data-sidebar-destination][data-variant="ghost"][data-uniform]';
-    const native = anchor.matches(nativeButton) ? anchor : rail.querySelector(nativeButton);
-    const classes = native?.className || '';
-    if (entry.className !== classes) entry.className = classes;
-    // Copy the button's appearance inputs while keeping Powertools' own navigation and state.
-    for (const attr of ['data-color', 'data-variant', 'data-uniform', 'data-size', 'data-icon-size', 'data-suppress-active-style']) {
-      const value = native?.getAttribute(attr);
-      if (value == null) entry.removeAttribute(attr);
-      else if (entry.getAttribute(attr) !== value) entry.setAttribute(attr, value);
-    }
-    if (anchor.nextElementSibling !== entry) { hideTip(); anchor.after(entry); }
+    mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTip });
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(mount); }
   appearance.attach();
@@ -921,7 +908,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','class'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const api = {
@@ -952,7 +939,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
       observer.disconnect();
-      railObserver.disconnect();
+      navObserver.disconnect();
       heatObserver.disconnect();
       i18n.dispose();
       liveQuota.dispose();
@@ -978,3 +965,37 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), visible: entry.getBoundingClientRect().width > 0 };
 }
 
+// Serialized by the CDP mounter, so keep all DOM dependencies local.
+export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTip }) {
+  let anchor;
+  if (!rail && sidebar) {
+    // More has no destination ID. Restrict matching to navigation rows, never chat titles.
+    const items = sidebar.querySelectorAll('button:has(.gap-nav-row-content), [data-sidebar-destination]');
+    const buttons = Array.from(items).filter(item => item !== entry && !item.closest('[role="menu"]'));
+    anchor = buttons.find(item => /^(More|更多)$/i.test(item.querySelector('.text-fade-truncate')?.textContent.trim()))
+      ?? buttons.find(item => item.getAttribute('aria-haspopup') === 'menu' && !item.hasAttribute('data-sidebar-destination'))
+      ?? buttons.filter(item => item.hasAttribute('data-sidebar-destination')).at(-1);
+  }
+  const menu = Boolean(anchor);
+  anchor ??= rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
+    ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
+    ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
+  if (!anchor) { hideTip(); entry.remove(); return; }
+  if (entry.firstElementChild !== (menu ? row : entryIcon)) {
+    hideTip();
+    entry.toggleAttribute('data-menu-row', menu);
+    if (menu) row.replaceChildren(entryIcon, label);
+    entry.replaceChildren(menu ? row : entryIcon);
+  }
+  const nativeButton = 'button[data-sidebar-destination][data-variant="ghost"][data-uniform]';
+  const native = menu || anchor.matches(nativeButton) ? anchor : rail.querySelector(nativeButton);
+  const classes = native?.className || '';
+  if (entry.className !== classes) entry.className = classes;
+  // Copy the button's appearance inputs while keeping Powertools' own navigation and state.
+  for (const attr of ['data-color', 'data-variant', 'data-uniform', 'data-size', 'data-icon-size', 'data-suppress-active-style']) {
+    const value = native?.getAttribute(attr);
+    if (value == null) entry.removeAttribute(attr);
+    else if (entry.getAttribute(attr) !== value) entry.setAttribute(attr, value);
+  }
+  if (anchor.nextElementSibling !== entry) { hideTip(); anchor.after(entry); }
+}
