@@ -476,14 +476,23 @@ test('power slider updates tier colors, particle speed, GPU transforms, and bloc
     // New picker moves the entire rail, leaving the thumb's inline style unchanged.
     thumb.style.transform = '';
     const haloClip = root.querySelector('.cpt-power-halo').querySelector('.cpt-power-clip');
+    let layoutReads = 0;
+    thumbRail.getBoundingClientRect = () => ({ width: 80 });
     for (const center of [75, 50, 25]) {
-      thumbRail.style.transform = `translateX(${center}%)`;
-      thumb.getBoundingClientRect = () => ({ left: 10 + center - 14, width: 28 });
+      const pixels = center === 75 ? -3 : 3;
+      const percent = (center - 7 - pixels) / 80 * 100;
+      thumbRail.style.transform = `translateX(calc(${percent}% ${pixels < 0 ? '-' : '+'} 3px))`;
+      thumb.getBoundingClientRect = () => {
+        layoutReads++;
+        return { left: 10 + center - 14, width: 28 };
+      };
       for (const observer of observers) observer.trigger(thumbRail);
       assert.equal(clip.style.transform, `translate3d(calc(${center}% - 100%),0,0)`);
       assert.equal(surface.style.transform, `translate3d(calc(100% - ${center}%),0,0)`);
       assert.equal(haloClip.style.transform, clip.style.transform);
     }
+
+    assert.equal(layoutReads, 1, 'rail animation reuses the first geometry measurement');
 
     // Stepping through tiers 0 -> 1 -> 2 -> 3 produces distinct colors and strictly faster particles.
     const tierColors = [];

@@ -248,13 +248,37 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
       // Newer pickers translate the enclosing rail, leaving ThumbScale stationary within it.
       const thumbRail = thumb.closest('[class^="ThumbRail-"]');
+      const track = range.parentNode;
+      let railGeometry;
       let lastEdge = '';
       const syncEdge = () => {
         let edge = thumb.style.left;
         if (!edge && (thumbRail || thumb.style.transform)) {
-          const track = range.parentNode.getBoundingClientRect();
-          const handle = thumb.getBoundingClientRect();
-          if (track.width > 0) edge = 100 * Math.max(0, Math.min(1, (handle.left + handle.width / 2 - track.left) / track.width)) + '%';
+          // Motion writes a percentage plus a pixel correction on every drag frame.
+          // Resolve this against cached geometry to avoid flushing layout after each write.
+          const transform = thumbRail?.style.transform ?? '';
+          const translation = /^translateX\((-?[\d.]+)%\)$/.exec(transform)
+            ?? /^translateX\(calc\((-?[\d.]+)% ([+-]) ([\d.]+)px\)\)$/.exec(transform);
+          const fraction = Number(translation?.[1] ?? 0) / 100;
+          const pixels = (translation?.[2] === '-' ? -1 : 1) * Number(translation?.[3] ?? 0);
+          if (!railGeometry || !translation) {
+            const trackRect = track.getBoundingClientRect();
+            const handle = thumb.getBoundingClientRect();
+            const center = handle.left + handle.width / 2 - trackRect.left;
+            if (trackRect.width > 0) {
+              if (translation) {
+                const width = thumbRail.getBoundingClientRect().width;
+                railGeometry = { width, trackWidth: trackRect.width, base: center - fraction * width - pixels };
+              } else {
+                edge = 100 * Math.max(0, Math.min(1, center / trackRect.width)) + '%';
+              }
+            }
+          }
+          if (translation && railGeometry) {
+            const { width, trackWidth, base } = railGeometry;
+            edge = 100 * Math.max(0, Math.min(1, (base + fraction * width + pixels) / trackWidth)) + '%';
+          }
+          if (!translation) railGeometry = undefined;
         }
         if (!edge || edge === lastEdge) return;
         lastEdge = edge;
@@ -303,12 +327,20 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
 
       syncEdge();
       syncState();
-      const thumbObserver = new MutationObserver(syncEdge);
+      const resetGeometry = () => {
+        railGeometry = undefined;
+        syncEdge();
+      };
+      const thumbObserver = new MutationObserver(records => {
+        if (records.some(record => record.target === thumb)) railGeometry = undefined;
+        syncEdge();
+      });
       const positionOptions = { attributes: true, attributeFilter: ['style'] };
       thumbObserver.observe(thumb, positionOptions);
       if (thumbRail) thumbObserver.observe(thumbRail, positionOptions);
-      const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncEdge) : null;
-      trackObserver?.observe(range.parentNode);
+      const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resetGeometry) : null;
+      trackObserver?.observe(track);
+      if (thumbRail) trackObserver?.observe(thumbRail);
       const stateObserver = new MutationObserver(syncState);
       stateObserver.observe(root, { attributes: true, attributeFilter: ['data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion'] });
       if (sliderInput) stateObserver.observe(sliderInput, { attributes: true, attributeFilter: ['aria-valuenow', 'aria-valuemax'] });
