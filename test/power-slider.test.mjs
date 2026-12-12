@@ -89,6 +89,8 @@ function createMockEnv() {
     }
     matches(sel) {
       if (sel === '[role="status"][aria-label]') return this.getAttribute('role') === 'status' && this.hasAttribute('aria-label');
+      if (sel.startsWith('button.')) return this.tagName === 'BUTTON' &&
+        sel.split('.').slice(1).every(name => this.className.split(/\s+/).includes(name));
       if (sel.startsWith('button:is(')) {
         return this.tagName === 'BUTTON' && [...sel.matchAll(/\[([^=]+)="([^"]+)"\]/g)]
           .some(([,name,value]) => this.getAttribute(name) === value);
@@ -207,6 +209,62 @@ function createMockEnv() {
 
   return { doc, view, settings, powerSliderGroup, powerSliderSwitch, MockElement, MockMutationObserver, MockCanvas, observers, attrsOf, listenersOf };
 }
+
+test('working beam follows the visible composer across layout changes and stops on send', t => {
+  const { doc, view } = createMockEnv();
+  const globals = {
+    document: doc,
+    window: { addEventListener() {}, removeEventListener() {} },
+    localStorage: { getItem: () => '{"powerSlider":false}' },
+    CSSStyleSheet: class { replaceSync() {} },
+    getComputedStyle: () => ({ borderRadius: '24px', position: 'relative' })
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    });
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const [old, live] = [true, false].map(hidden => {
+    const surface = doc.createElement('div');
+    surface.setAttribute('data-composer-surface-variant', 'default');
+    const editor = doc.createElement('div');
+    editor.setAttribute('data-codex-composer', 'true');
+    editor.checkVisibility = () => !hidden;
+    surface.append(editor);
+    root.append(surface);
+    return surface;
+  });
+  const action = doc.createElement('button');
+  action.setAttribute('aria-label', 'Arrêter');
+  action.className = 'size-token-button-composer bg-neutral-solid text-neutral-solid';
+  live.append(action);
+  doc.body.append(root);
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }));
+  try {
+    app.attach();
+    const beams = node => node.children.filter(child => child.dataset.cptBeam === 'composer');
+    app.sync();
+    assert.equal(beams(old).length, 0);
+    assert.equal(beams(live).length, 1);
+    doc.body.append(live);
+    app.sync();
+    assert.equal(beams(live).length, 1);
+    action.className = 'size-token-button-composer bg-composer-primary';
+    action.setAttribute('aria-label', 'Send');
+    app.sync();
+    assert.equal(beams(live).length, 0);
+    action.setAttribute('aria-label', '停止');
+    app.sync();
+    assert.equal(beams(live).length, 1);
+  } finally {
+    app.dispose();
+  }
+});
 
 test('composer effects keep their selection and preview independently of the idle switch', () => {
   const { doc, view, settings } = createMockEnv();

@@ -857,9 +857,14 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     appearance.sync();
     entry.removeAttribute('aria-current');
   }
+  const sidebarNavigation = [
+    '[data-app-action-sidebar-thread-row]',
+    '[data-sidebar-destination]',
+    ':is(#app-shell-sidebar, [data-app-shell-left-panel-appearance]) :is(button, a, [role="link"])'
+  ].join(',');
   function leaveForNavigation(event) {
     if (!host.isConnected || entry.contains(event.target)) return;
-    if (event.target.closest?.('[data-app-shell-left-panel-appearance] button,[data-app-shell-left-panel-appearance] a')) close();
+    if (event.target.closest?.(sidebarNavigation)) close();
   }
   entry.onclick = () => { if (host.isConnected) close(); else open(); };
   view.addEventListener('keydown', event => {

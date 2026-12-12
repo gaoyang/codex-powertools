@@ -113,6 +113,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const editor = 'textarea,[contenteditable="true"]';
   const codexEditor = '[data-codex-composer]';
   const composerRoot = '[data-codex-composer-root]';
+  const composerSurface = '[data-composer-surface-variant]';
+  const stopAction = 'button.size-token-button-composer.bg-neutral-solid.text-neutral-solid';
+  function visibleMatch(root, selector) {
+    return [...root.querySelectorAll(selector)].find(input => !input.closest('[inert]') && input.checkVisibility());
+  }
   const sliders = new Map();
   const webglGuardKey = Symbol.for('codex-powertools.power-slider-webgl-guard');
   let webglGuarded = false;
@@ -376,19 +381,26 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const effectButtons = new Map();
     const selectedEffect = settings.composerEffect;
     const idleEffectEnabled = settings.composerEffectEnabled && effects.has(selectedEffect);
-    for (const root of document.querySelectorAll(composerRoot)) {
-      const working = Boolean(root.querySelector(stop)) || (active && root.dataset.composerPlacement !== 'home');
+    const roots = [...document.querySelectorAll(composerRoot)];
+    // Shared composer layouts can render without the Codex-specific wrapper.
+    for (const surface of document.querySelectorAll(composerSurface)) {
+      if (!surface.closest(composerRoot) && !surface.parentElement?.closest(composerSurface)) roots.push(surface);
+    }
+    for (const root of roots) {
+      const standalone = root.matches(composerSurface);
+      const working = Boolean(visibleMatch(root, stop) || visibleMatch(root, stopAction)) ||
+        (!standalone && active && root.dataset.composerPlacement !== 'home');
       const beam = settings.composer && (working || force.composer);
       if (!beam && (!idleEffectEnabled || working)) continue;
-      // The home composer rounds its body. A thread rounds the surrounding scroll container.
-      const surface = root.querySelector('[data-composer-surface-variant]');
-      const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
-        root.querySelector('[data-composer-body]') || root.querySelector('[data-composer-input]') || root;
-      const codexInput = frame.querySelector(codexEditor);
-      const input = codexInput ?? frame.querySelector(editor);
+      // Layout transitions can leave a hidden surface before the live editor.
+      const codexInput = visibleMatch(root, codexEditor);
+      const input = codexInput ?? visibleMatch(root, editor);
       if (!input) continue;
+      const surface = input.closest(composerSurface);
+      const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
+        input.closest('[data-composer-body]') || input.closest('[data-composer-input]') || root;
       if (beam) wanted.set(frame,'composer');
-      else if (codexInput?.checkVisibility() && !codexInput.closest('[inert]')) {
+      else if (codexInput) {
         wanted.set(frame,selectedEffect);
         effectButtons.set(frame,frame.querySelector(send) ?? frame.querySelector(primaryAction));
       }
