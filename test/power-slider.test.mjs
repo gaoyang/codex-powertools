@@ -88,6 +88,8 @@ function createMockEnv() {
       this.parentNode = null;
     }
     matches(sel) {
+      if (sel === 'textarea,[contenteditable="true"]') return this.tagName === 'TEXTAREA' || this.getAttribute('contenteditable') === 'true';
+      if (sel === '[data-composer-markdown],.ProseMirror') return this.hasAttribute('data-composer-markdown') || this.className.split(/\s+/).includes('ProseMirror');
       if (sel === '[role="status"][aria-label]') return this.getAttribute('role') === 'status' && this.hasAttribute('aria-label');
       if (sel.startsWith('button.')) return this.tagName === 'BUTTON' &&
         sel.split('.').slice(1).every(name => this.className.split(/\s+/).includes(name));
@@ -210,12 +212,12 @@ function createMockEnv() {
   return { doc, view, settings, powerSliderGroup, powerSliderSwitch, MockElement, MockMutationObserver, MockCanvas, observers, attrsOf, listenersOf };
 }
 
-test('working beam follows the visible composer across layout changes and stops on send', t => {
+function composerEnv(t) {
   const { doc, view } = createMockEnv();
   const globals = {
     document: doc,
     window: { addEventListener() {}, removeEventListener() {} },
-    localStorage: { getItem: () => '{"powerSlider":false}' },
+    localStorage: { getItem: () => '{"powerSlider":false,"composerEffectEnabled":true}' },
     CSSStyleSheet: class { replaceSync() {} },
     getComputedStyle: () => ({ borderRadius: '24px', position: 'relative' })
   };
@@ -227,6 +229,118 @@ test('working beam follows the visible composer across layout changes and stops 
     });
     Object.defineProperty(globalThis, key, { value, configurable: true });
   }
+  return { doc, view };
+}
+
+test('ChatGPT switches between pixels and beam independently of a running Codex thread', t => {
+  const { doc, view } = composerEnv(t);
+  const chat = doc.createElement('form');
+  chat.setAttribute('data-chatgpt-composer', '');
+  const surface = doc.createElement('div');
+  surface.setAttribute('data-composer-surface-variant', 'default');
+  const input = doc.createElement('div');
+  input.className = 'ProseMirror';
+  const action = doc.createElement('button');
+  action.setAttribute('aria-label', '发送');
+  surface.append(input);
+  chat.append(surface, action);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  row.append(spinner);
+  doc.body.append(chat, row);
+  const targets = new Map();
+  const pixels = layer => ({ update(button) { targets.set(layer, button); }, dispose() { targets.delete(layer); } });
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }), null, null, '', null, { pixels });
+  try {
+    app.attach();
+    const beam = () => surface.children.find(node => node.dataset.cptBeam === 'composer');
+    app.sync();
+    assert.equal(targets.get(surface.querySelector('[data-cpt-composer-effect]')), action);
+    assert.ok(!beam());
+    action.setAttribute('aria-label', '停止');
+    app.sync();
+    assert.equal(targets.size, 0);
+    assert.ok(beam());
+    action.setAttribute('aria-label', '发送');
+    input.remove();
+    surface.append(doc.createElement('textarea'));
+    app.sync();
+    assert.ok(!beam());
+    assert.equal(targets.size, 1);
+    chat.setAttribute('inert', '');
+    app.sync();
+    assert.equal(targets.size, 0);
+    chat.removeAttribute('inert');
+    chat.removeAttribute('data-chatgpt-composer');
+    app.sync();
+    assert.equal(targets.size, 0, 'unrelated textareas do not get idle effects');
+  } finally {
+    app.dispose();
+  }
+});
+
+test('ChatGPT shared composer surface mounts pixels without data-chatgpt-composer', t => {
+  const { doc, view } = composerEnv(t);
+  const form = doc.createElement('form');
+  form.setAttribute('data-composer-placement', 'thread');
+  const surface = doc.createElement('div');
+  surface.setAttribute('data-composer-surface-variant', 'default');
+  let visible = true;
+  const input = doc.createElement('div');
+  input.className = 'ProseMirror';
+  input.setAttribute('contenteditable', 'true');
+  input.setAttribute('data-composer-markdown', '');
+  input.checkVisibility = () => visible;
+  const action = doc.createElement('button');
+  action.setAttribute('type', 'submit');
+  action.setAttribute('aria-label', 'Send');
+  action.checkVisibility = () => visible;
+  surface.append(input, action);
+  form.append(surface);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  row.append(spinner);
+  doc.body.append(form, row);
+  const targets = new Map();
+  const pixels = layer => ({ update(button) { targets.set(layer, button); }, dispose() { targets.delete(layer); } });
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }), null, null, '', null, { pixels });
+  try {
+    app.attach();
+    const beam = () => surface.children.find(node => node.dataset.cptBeam === 'composer');
+    app.sync();
+    assert.equal(targets.get(surface.querySelector('[data-cpt-composer-effect]')), action);
+    assert.ok(!beam());
+    action.className = 'size-token-button-composer bg-neutral-solid text-neutral-solid';
+    action.setAttribute('aria-label', 'Stop');
+    app.sync();
+    assert.equal(targets.size, 0);
+    assert.ok(beam());
+    action.className = 'size-token-button-composer bg-composer-primary text-composer-primary';
+    action.setAttribute('aria-label', 'Send');
+    app.sync();
+    assert.ok(!beam());
+    assert.equal(targets.get(surface.querySelector('[data-cpt-composer-effect]')), action);
+    visible = false;
+    app.sync();
+    assert.equal(targets.size, 0);
+    visible = true;
+    app.sync();
+    assert.equal(targets.get(surface.querySelector('[data-cpt-composer-effect]')), action);
+  } finally {
+    app.dispose();
+  }
+});
+
+test('working beam follows the visible composer across layout changes and stops on send', t => {
+  const { doc, view } = composerEnv(t);
   const root = doc.createElement('div');
   root.setAttribute('data-codex-composer-root', '');
   const [old, live] = [true, false].map(hidden => {

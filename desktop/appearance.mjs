@@ -112,7 +112,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const primaryAction = 'button:not([data-composer-voice-start]):has(> svg.icon-primary-action)';
   const editor = 'textarea,[contenteditable="true"]';
   const codexEditor = '[data-codex-composer]';
+  const sharedEditor = '[data-composer-markdown],.ProseMirror';
   const composerRoot = '[data-codex-composer-root]';
+  const chatRoot = '[data-chatgpt-composer]';
   const composerSurface = '[data-composer-surface-variant]';
   const stopAction = 'button.size-token-button-composer.bg-neutral-solid.text-neutral-solid';
   function visibleMatch(root, selector) {
@@ -381,28 +383,28 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const effectButtons = new Map();
     const selectedEffect = settings.composerEffect;
     const idleEffectEnabled = settings.composerEffectEnabled && effects.has(selectedEffect);
-    const roots = [...document.querySelectorAll(composerRoot)];
+    const roots = [...document.querySelectorAll(composerRoot), ...document.querySelectorAll(chatRoot)];
     // Shared composer layouts can render without the Codex-specific wrapper.
     for (const surface of document.querySelectorAll(composerSurface)) {
-      if (!surface.closest(composerRoot) && !surface.parentElement?.closest(composerSurface)) roots.push(surface);
+      if (!surface.closest(composerRoot) && !surface.closest(chatRoot) && !surface.parentElement?.closest(composerSurface)) roots.push(surface);
     }
     for (const root of roots) {
-      const standalone = root.matches(composerSurface);
+      const chat = root.matches(chatRoot);
       const working = Boolean(visibleMatch(root, stop) || visibleMatch(root, stopAction)) ||
-        (!standalone && active && root.dataset.composerPlacement !== 'home');
+        (!chat && active && root.matches(composerRoot) && root.dataset.composerPlacement !== 'home');
       const beam = settings.composer && (working || force.composer);
       if (!beam && (!idleEffectEnabled || working)) continue;
       // Layout transitions can leave a hidden surface before the live editor.
-      const codexInput = visibleMatch(root, codexEditor);
-      const input = codexInput ?? visibleMatch(root, editor);
+      const nativeInput = visibleMatch(root, codexEditor) ?? visibleMatch(root, sharedEditor);
+      const input = nativeInput ?? visibleMatch(root, editor);
       if (!input) continue;
       const surface = input.closest(composerSurface);
       const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
         input.closest('[data-composer-body]') || input.closest('[data-composer-input]') || root;
       if (beam) wanted.set(frame,'composer');
-      else if (codexInput) {
+      else if (nativeInput || chat) {
         wanted.set(frame,selectedEffect);
-        effectButtons.set(frame,frame.querySelector(send) ?? frame.querySelector(primaryAction));
+        effectButtons.set(frame,visibleMatch(root, send) ?? visibleMatch(root, primaryAction) ?? null);
       }
     }
     if (settings.sidebar) {
