@@ -48,7 +48,7 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ### Sidebar Entry
 
-Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon shown below.
+Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon on the left.
 
 <p align="center">
   <img src="docs/assets/entry.png" alt="Sidebar Entry" width="280" />
