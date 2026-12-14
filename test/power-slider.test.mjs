@@ -468,6 +468,7 @@ test('composer effects keep their selection and preview independently of the idl
     assert.equal(idleLayer.style.zIndex, '-1');
     assert.ok(composer.hasAttribute('data-cpt-composer-effect-host'));
     assert.ok(doc.head.querySelector('style').textContent.includes('[data-cpt-composer-effect-host]{isolation:isolate}'));
+    assert.ok(doc.head.querySelector('style').textContent.includes('[data-cpt-composer-effect-host] :is([data-composer-leading-controls],[data-composer-trailing-controls]){background-color:transparent!important}'));
     assert.equal(targets.get(idleLayer), send);
     assert.equal(JSON.parse(saved).composerEffect, 'pixels');
     assert.equal(JSON.parse(saved).composerEffectEnabled, true);

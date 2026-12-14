@@ -46,7 +46,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const effectSampleSend = view.querySelector('#composer-effect-sample-send');
   let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
-  const frameCss = '[data-cpt-beam-position]{position:relative!important}\n[data-cpt-composer-effect-host]{isolation:isolate}\n';
+  const frameCss = '[data-cpt-beam-position]{position:relative!important}\n'
+    + '[data-cpt-composer-effect-host]{isolation:isolate}\n'
+    + '[data-cpt-composer-effect-host] :is([data-composer-leading-controls],[data-composer-trailing-controls]){background-color:transparent!important}\n';
   const rootStyle = document.createElement('style');
   rootStyle.textContent = frameCss + (powerSliderCss || '');
   const viewStyle = document.createElement('style');
