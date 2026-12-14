@@ -17,7 +17,7 @@ const repo = fileURLToPath(new URL('../', import.meta.url));
 const keys = generateKeyPairSync('ed25519');
 const publicKey = keys.publicKey.export({ format: 'pem', type: 'spki' });
 
-async function fixture(t, { activation = 'reload', worker = "export async function start({health}) { health('attached'); }" } = {}) {
+async function fixture(t, { onNotes, activation = 'reload', worker = "export async function start({health}) { health('attached'); }" } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'powertools-update-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await (await prepareInstall(root, repo))();
@@ -36,8 +36,12 @@ async function fixture(t, { activation = 'reload', worker = "export async functi
   const addresses = [];
   const download = async url => {
     addresses.push(url);
+    if (url.includes('/releases/tags/')) await onNotes?.();
     if (url.endsWith('/release.pub')) return publicKey;
     if (url.endsWith('/release.json')) return Buffer.from(JSON.stringify(envelope));
+    if (url.endsWith('/releases/tags/v' + version)) return Buffer.from(JSON.stringify({
+      tag_name: 'v' + version, body: '当前版本说明'
+    }));
     if (url.endsWith('/releases/tags/v' + target)) return Buffer.from(JSON.stringify({
       tag_name: 'v' + target, body: '## 中文更新说明\n更新内容\n---\n## English Release Notes\nChanges'
     }));
@@ -46,15 +50,75 @@ async function fixture(t, { activation = 'reload', worker = "export async functi
   };
   const make = () => createUpdates({ root, store, version, download, now: () => now, restart: () => { restarts++; } });
   return { root, store, original, target, metadata, envelope, pkg, addresses, make, updates: make(),
-    get restarts() { return restarts; }, corrupt() { payload = Buffer.from('bad'); }, advance() { now += 31000; },
+    get restarts() { return restarts; }, corrupt() { payload = Buffer.from('bad'); }, advance(ms = 31000) { now += ms; },
     launch: () => exec(process.execPath, [path.join(root, 'launcher.mjs')]) };
 }
+
+test('current notes load independently, survive relaunch and switch to the target on update', async t => {
+  const f = await fixture(t);
+  const attach = { action: 'attach', pid: 42 };
+  f.store.save({ lastCheck: 100000000 });
+  const loading = f.updates.tick(attach);
+  assert.equal(f.updates.snapshot().loadingNotes, true);
+  assert.equal(f.updates.snapshot().busy, false);
+  await loading;
+  const resumed = f.make();
+  await resumed.tick(attach);
+  assert.equal(f.addresses.length, 1);
+  assert.equal(resumed.snapshot().localizedNotes.default, '当前版本说明');
+  await resumed.action('check');
+  assert.equal(resumed.snapshot().localizedNotes['zh-CN'], '更新内容');
+  await resumed.action('apply', f.target);
+  const updated = createUpdates({ store: f.store, version: f.target });
+  assert.equal(updated.snapshot().target, undefined);
+  assert.equal(updated.snapshot().localizedNotes.en, 'Changes');
+  assert.equal(f.make().snapshot().localizedNotes, undefined);
+});
+
+test('attached checks run promptly, respect recent checks across launches and refresh after 15 minutes', async t => {
+  const f = await fixture(t);
+  const attach = { action: 'attach', pid: 42 };
+  await f.updates.action('ask');
+  const initial = f.updates.tick(attach);
+  assert.equal(f.updates.snapshot().busy, true);
+  await initial;
+  assert.equal(f.updates.snapshot().target, f.target);
+  const resumed = f.make();
+  f.advance(15 * 60_000 - 1);
+  resumed.tick(attach);
+  assert.equal(resumed.snapshot().busy, false);
+  f.advance(1);
+  resumed.tick({ action: 'idle' });
+  assert.equal(resumed.snapshot().busy, false);
+  const refresh = resumed.tick(attach);
+  assert.equal(resumed.snapshot().busy, true);
+  await refresh;
+});
+
+test('verified target is visible before notes arrive and survives a failed signature check', async t => {
+  let pending;
+  const f = await fixture(t, { onNotes: () => { pending = f.updates.snapshot(); } });
+  await f.updates.action('ask');
+  await f.updates.action('check');
+  assert.equal(pending.target, f.target);
+  assert.equal(pending.notes, f.metadata.notes);
+  f.envelope.manifest += ' ';
+  await f.updates.action('check');
+  assert.equal(f.updates.snapshot().target, f.target);
+  const attach = { action: 'attach', pid: 42 };
+  f.advance(5 * 60_000 - 1);
+  f.updates.tick(attach);
+  assert.equal(f.updates.snapshot().busy, false);
+  f.advance(1);
+  const retry = f.updates.tick(attach);
+  assert.equal(f.updates.snapshot().busy, true);
+  await retry;
+});
 
 test('signed release downloads in background, waits for apply and commits after a healthy boot', async t => {
   const f = await fixture(t);
   f.advance();
-  f.updates.tick({ action: 'idle' });
-  while (f.updates.snapshot().busy) await new Promise(resolve => setTimeout(resolve, 5));
+  await f.updates.tick({ action: 'idle' });
   assert.equal(f.updates.snapshot().ready, true);
   assert.equal(f.store.read().active, f.original);
   assert.equal(f.restarts, 0);

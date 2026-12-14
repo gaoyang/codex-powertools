@@ -3,7 +3,9 @@ import path from 'node:path';
 import { maxBytes, newer, stage, verifyRelease } from './release-format.mjs';
 
 const upstream = 'https://github.com/gaoyang/codex-powertools/releases';
-const day = 86400000;
+const minute = 60_000;
+const activeInterval = 15 * minute;
+const idleInterval = 24 * 60 * minute;
 
 async function get(url, limit, optional = false) {
   const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
@@ -48,7 +50,28 @@ export function createUpdates({ root, store, version, restart, download = get, n
   let message = initial.notice || (initial.staged ? '更新已就绪' : candidate ? '有新版本可用' : '');
   let messageKey = initial.notice ? undefined : (initial.staged ? 'ready' : candidate ? 'available' : undefined);
   let pid;
-  let nextCheck = Math.max(now() + 30000, (store.read().lastCheck || 0) + day);
+  const idleStart = now() + 30_000;
+  let failedAt;
+  let notesRetryAt = 0;
+  let loadingNotes = false;
+
+  async function releaseNotes(target) {
+    const tag = 'v' + target;
+    const metadata = JSON.parse(await download('https://api.github.com/repos/gaoyang/codex-powertools/releases/tags/' + tag, 512 * 1024));
+    if (metadata.tag_name === tag) return parseNotes(metadata.body);
+  }
+
+  async function loadCurrentNotes() {
+    loadingNotes = true;
+    try {
+      const localizedNotes = await releaseNotes(version);
+      if (localizedNotes) store.save({ currentNotes: { version, localizedNotes } });
+    } catch { /* Notes are optional and must not block update actions. */ }
+    finally {
+      loadingNotes = false;
+      notesRetryAt = now() + activeInterval;
+    }
+  }
 
   function setStatus(text, key) {
     message = text;
@@ -58,8 +81,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
   async function check() {
     setStatus('正在检查更新…', 'checking');
     const bytes = await download(upstream + '/latest/download/release.json', 65536, true);
-    const previousCandidate = candidate;
-    candidate = undefined;
+    let nextCandidate;
     if (bytes) {
       const keyPath = path.join(root, 'release.pub');
       let key;
@@ -72,20 +94,23 @@ export function createUpdates({ root, store, version, restart, download = get, n
       const release = verifyRelease(JSON.parse(bytes), trustedKey);
       if (!key) await writeFile(keyPath, trustedKey, { flag: 'wx' });
       if (newer(release.version, version)) {
-        const tag = 'v' + release.version;
-        let localizedNotes = previousCandidate?.version === release.version ? previousCandidate.localizedNotes : undefined;
-        try {
-          const metadata = JSON.parse(await download('https://api.github.com/repos/gaoyang/codex-powertools/releases/tags/' + tag, 512 * 1024));
-          if (metadata.tag_name === tag) localizedNotes = parseNotes(metadata.body);
-        } catch { /* Keep the signed summary available when GitHub is unreachable. */ }
-        candidate = { ...release, localizedNotes };
+        const localizedNotes = candidate?.version === release.version ? candidate.localizedNotes : undefined;
+        nextCandidate = { ...release, localizedNotes };
+      } else if (release.version === version && release.notes && store.read().currentNotes?.version !== version) {
+        store.save({ currentNotes: { version, notes: release.notes } });
       }
     }
-    store.save({ lastCheck: now(), available: candidate ?? null });
-    nextCheck = now() + day;
-    if (candidate) setStatus('有新版本可用', 'available');
-    else if (bytes) setStatus('已是最新版本', 'upToDate');
+    // Show the verified release even while optional release notes are pending.
+    candidate = nextCandidate;
+    if (candidate) {
+      setStatus('有新版本可用', 'available');
+      try {
+        candidate.localizedNotes = await releaseNotes(candidate.version) ?? candidate.localizedNotes;
+      } catch { /* Keep the signed summary available when GitHub is unreachable. */ }
+    } else if (bytes) setStatus('已是最新版本', 'upToDate');
     else setStatus('暂无公开更新', 'noReleases');
+    store.save({ lastCheck: now(), available: candidate ?? null });
+    failedAt = undefined;
     if (candidate && !store.read().deferred && store.read().auto !== false && store.read().staged?.version !== candidate.version) await fetchPackage();
   }
   async function fetchPackage() {
@@ -99,17 +124,22 @@ export function createUpdates({ root, store, version, restart, download = get, n
   function apply(restartPid = null) {
     const { staged, active } = store.read();
     store.save({ active: staged.active, previous: active, started: false, staged: null, available: null,
+      currentNotes: { version: staged.version, notes: staged.notes, localizedNotes: staged.localizedNotes },
       deferred: false, restartPid, notice: '正在验证新版挂载' });
     restart();
   }
   function snapshot() {
     const s = store.read();
     const release = !s.deferred && candidate && (!s.staged || newer(candidate.version, s.staged.version)) ? candidate : s.staged;
+    const notesSource = release ?? (s.currentNotes?.version === version ? s.currentNotes : undefined);
     const ready = release && release === s.staged;
     const activeKey = s.previous ? 'validating' : messageKey;
     return { version, auto: s.auto !== false, busy, message: s.previous ? '等待新版挂载验证' : message,
       ...(activeKey ? { messageKey: activeKey } : {}),
-      target: release?.version, notes: release?.notes, localizedNotes: (candidate?.version === release?.version ? candidate?.localizedNotes : undefined) ?? release?.localizedNotes, size: release?.bytes, activation: release?.activation,
+      target: release?.version, size: release?.bytes, activation: release?.activation,
+      notes: notesSource?.notes, loadingNotes: !release && loadingNotes,
+      localizedNotes: candidate && candidate.version === release?.version
+        ? candidate.localizedNotes ?? release.localizedNotes : notesSource?.localizedNotes,
       ready: Boolean(ready), deferred: Boolean(s.deferred), trial: Boolean(s.previous) };
   }
   async function action(command, target) {
@@ -133,15 +163,24 @@ export function createUpdates({ root, store, version, restart, download = get, n
     } catch (error) {
       setStatus(error.message, undefined);
       console.error('软件更新：' + message);
-      nextCheck = now() + 3600000;
+      failedAt = now();
     } finally { busy = false; }
   }
   function tick(decision) {
     pid = decision.action === 'attach' ? decision.pid : null;
     const state = store.read();
     if (busy || state.previous) return;
-    if (decision.action === 'idle' && state.deferred && state.staged) apply();
-    else if (now() >= nextCheck) void action('check');
+    if (decision.action === 'idle' && state.deferred && state.staged) return apply();
+    const attached = decision.action === 'attach';
+    const time = now();
+    if (!attached && time < idleStart) return;
+    const last = failedAt ?? (state.lastCheck || undefined);
+    const interval = failedAt === undefined
+      ? (attached ? activeInterval : idleInterval)
+      : (attached ? 5 * minute : 60 * minute);
+    if (last === undefined || last > time || time - last >= interval) return action('check');
+    if (attached && !candidate && !state.staged && !loadingNotes && time >= notesRetryAt &&
+        (state.currentNotes?.version !== version || !state.currentNotes.localizedNotes)) return loadCurrentNotes();
   }
   return { snapshot, action, tick, applied() { setStatus('更新已应用', 'applied'); } };
 }

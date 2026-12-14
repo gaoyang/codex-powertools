@@ -258,8 +258,12 @@ button:disabled {cursor:default}
 .option-copy label {font-weight:480}
 .option-copy small {font-size:12px;line-height:1.4}
 #update-version {user-select:none}
-.update-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none}
-#update-message {font-size:13px;color:var(--text)}
+#software-update .setting-head {flex-wrap:wrap}
+#update-message {overflow-wrap:anywhere}
+#update-notes {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin-top:4px;user-select:text}
+#update-confirm {max-width:min(420px,90%);background:var(--base);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:20px}
+#update-confirm::backdrop {background:#0006}
+#update-confirm form {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px}
 #settings-status {display:block;margin-top:10px;font-size:12px}
 .switch {appearance:none;flex:none;width:33px;height:20px;border:1px solid var(--line);border-radius:20px;background:var(--idle);cursor:pointer;position:relative}
 .switch:before {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .15s}
@@ -507,8 +511,9 @@ input[type=search]:focus-visible {outline:0}
         <div>
           <h2 data-i18n="settings.update.title">软件更新</h2>
           <small><span data-i18n="settings.update.currentVersion">当前版本</span> <span id="update-version"></span><span id="update-target" hidden></span></small>
+          <small role="status" id="update-message" hidden></small>
         </div>
-        <button type="button" class="btn" data-update="check" data-i18n="settings.update.check">检查更新</button>
+        <button type="button" class="btn" id="update-action" aria-live="polite">检查更新</button>
       </div>
       <div class="setting-body">
         <div class="option" id="update-auto-row">
@@ -520,17 +525,19 @@ input[type=search]:focus-visible {outline:0}
         </div>
         <div class="option" id="update-status-row" hidden>
           <div class="option-copy">
-            <span role="status" id="update-message"></span>
-            <small id="update-notes" style="white-space: pre-wrap; overflow-wrap: anywhere" hidden></small>
-          </div>
-          <div class="update-actions">
-            <button type="button" class="btn btn-primary" data-update="download" hidden data-i18n="settings.update.download">下载更新</button>
-            <button type="button" class="btn btn-primary" data-update="apply" hidden data-i18n="settings.update.apply">应用更新</button>
-            <button type="button" class="btn" data-update="defer" hidden data-i18n="settings.update.defer">下次启动时应用</button>
-            <button type="button" class="btn btn-primary" data-update="restart" hidden data-i18n="settings.update.restart">现在重启 Codex</button>
+            <span id="update-notes-title"></span>
+            <small id="update-notes"></small>
           </div>
         </div>
       </div>
+      <dialog id="update-confirm" aria-labelledby="update-question">
+        <div id="update-question" data-i18n="settings.update.restartConfirm"></div>
+        <form method="dialog">
+          <button type="submit" class="btn" value="cancel" autofocus data-i18n="settings.update.cancel"></button>
+          <button type="submit" class="btn" value="defer" data-i18n="settings.update.defer"></button>
+          <button type="submit" class="btn btn-primary" value="restart" data-i18n="settings.update.restart"></button>
+        </form>
+      </dialog>
     </article>
     <small id="settings-status" role="status"></small>
   </section>

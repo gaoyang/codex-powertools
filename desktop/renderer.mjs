@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, installUpdateControls, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -126,7 +126,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   row.className = 'flex min-w-0 flex-1 items-center gap-nav-row-content text-base';
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
-  let pendingUpdate, lastUpdate, currentUpdate;
+  let currentUpdate;
   let versionMode = state?.versionMode === 'commit' ? 'commit' : 'version';
   const buildVersion = payload.build?.version ?? '';
   const buildCommit = payload.build?.commit ?? '';
@@ -161,72 +161,16 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       renderVersion(currentUpdate);
     };
   }
+  const controls = installUpdateControls($, i18n);
   function syncUpdates(info, force = false) {
-    const pending = pendingUpdate;
-    if (!force) pendingUpdate = undefined;
     currentUpdate = info;
-    if (!info) {
-      if (buildVersion || buildCommit) {
-        $('#software-update').hidden = false;
-        renderVersion(null);
-        const checkBtn = view.querySelector('[data-update="check"]');
-        if (checkBtn) checkBtn.hidden = true;
-        const autoRow = $('#update-auto-row');
-        if (autoRow) autoRow.hidden = true;
-        const statusRow = $('#update-status-row');
-        if (statusRow) statusRow.hidden = false;
-        $('#update-message').textContent = t('settings.update.devMode');
-        const notes = $('#update-notes');
-        if (notes) { notes.hidden = true; notes.textContent = ''; }
-      }
-      return;
-    }
-    const signature = JSON.stringify(info);
-    if (!force && !pending && signature === lastUpdate) return;
-    lastUpdate = signature;
+    if (!info && !buildVersion && !buildCommit) return;
     $('#software-update').hidden = false;
-    const autoRow = $('#update-auto-row');
-    if (autoRow) autoRow.hidden = false;
-    entry.toggleAttribute('data-update-ready', Boolean(info.target));
-    tip.textContent = info.target ? t('entry.updateReady') : name;
-    entry.setAttribute('aria-label', tip.textContent);
     renderVersion(info);
-    const translatedMessage = i18n.translateUpdateMessage(info);
-    $('#update-message').textContent = pendingUpdate ? t('settings.update.processing') : translatedMessage;
-    const notesEl = $('#update-notes');
-    const localized = info.localizedNotes;
-    const notes = localized?.[i18n.locale] || localized?.default || info.notes || localized?.en || localized?.['zh-CN'] || '';
-    if (notesEl) {
-      notesEl.hidden = !notes;
-      notesEl.textContent = notes;
-    }
-    $('#update-auto').checked = info.auto;
-    $('#update-auto').disabled = info.busy || info.trial;
-    const restart = info.activation === 'restart';
-    const visible = { check: true, download: Boolean(info.target && !info.ready), apply: Boolean(info.ready && !restart),
-      defer: Boolean(info.ready && restart && !info.deferred), restart: Boolean(info.ready && restart) };
-    for (const button of view.querySelectorAll('[data-update]')) {
-      button.hidden = !visible[button.dataset.update];
-      button.disabled = info.busy || info.trial;
-    }
-    const statusRow = $('#update-status-row');
-    if (statusRow) {
-      const hasAction = visible.download || visible.apply || visible.defer || visible.restart;
-      statusRow.hidden = !translatedMessage && !notes && !hasAction && !pendingUpdate;
-    }
-    function queue(command) {
-      pendingUpdate = { command, target: info.target };
-      const row = $('#update-status-row');
-      if (row) row.hidden = false;
-      $('#update-message').textContent = t('settings.update.processing');
-    }
-    $('#software-update').onclick = event => {
-      const command = event.target.closest('button')?.dataset.update;
-      if (!command || (command === 'restart' && !window.confirm(t('settings.update.restartConfirm')))) return;
-      queue(command);
-    };
-    $('#update-auto').onchange = event => queue(event.target.checked ? 'auto' : 'ask');
-    return force ? undefined : pending;
+    entry.toggleAttribute('data-update-ready', Boolean(info?.target));
+    tip.textContent = info?.target ? t('entry.updateReady') : name;
+    entry.setAttribute('aria-label', tip.textContent);
+    return controls(info, force);
   }
   syncUpdates(payload.updates);
 
@@ -870,6 +814,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   view.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.stopPropagation();
+    if ($('#update-confirm').open) return;
     if (!heatTip.hidden) {
       hideHeatTip();
       event.preventDefault();
@@ -968,6 +913,78 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     host.scrollTop = state?.scrollTop ?? 0;
   }
   return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), visible: entry.getBoundingClientRect().width > 0 };
+}
+
+// Serialized by the CDP mounter, so keep all DOM dependencies local.
+export function installUpdateControls($, i18n) {
+  const button = $('#update-action');
+  const auto = $('#update-auto');
+  const dialog = $('#update-confirm');
+  const message = $('#update-message');
+  const t = (key, params) => i18n.t('settings.update.' + key, params);
+  const progress = {
+    check: 'updates.msg.checking', download: 'updates.msg.downloading',
+    apply: 'settings.update.applying', restart: 'settings.update.restarting'
+  };
+  let pending, sent, last;
+  return function sync(info, force = false) {
+    // The poll that picks up a click still carries the pre-click snapshot.
+    if (!force && pending) {
+      sent = pending;
+      pending = undefined;
+      return sent;
+    }
+    const signature = JSON.stringify(info ?? null);
+    if (!force && !sent && signature === last) return;
+    if (!force) sent = undefined;
+    last = signature;
+    button.hidden = !info;
+    $('#update-auto-row').hidden = !info;
+    $('#update-status-row').hidden = !info;
+    if (!info) {
+      message.hidden = false;
+      message.textContent = t('devMode');
+      return;
+    }
+    const action = info.ready ? (info.activation === 'restart' ? 'restart' : 'apply')
+      : info.target ? 'download' : 'check';
+    if (dialog.open && (info.busy || action !== 'restart' || dialog.dataset.target !== info.target)) dialog.close('cancel');
+    const queued = pending || sent;
+    const locked = Boolean(queued || info.busy || info.trial);
+    const command = queued?.command;
+    const step = command === 'auto' && action === 'download' ? 'download' : command;
+    button.disabled = auto.disabled = locked;
+    button.classList.toggle('btn-primary', action !== 'check' && !locked);
+    button.textContent = queued ? i18n.t(progress[step] || 'settings.update.processing')
+      : info.trial ? t('applying')
+      : info.busy ? i18n.t(info.messageKey === 'downloading' ? progress.download : progress.check)
+      : t(action);
+    auto.checked = command === 'auto' || (command !== 'ask' && info.auto);
+    const feedback = info.deferred ? i18n.t('updates.msg.deferred') : i18n.translateUpdateMessage(info);
+    message.hidden = locked || !feedback || (!info.deferred && ['available', 'ready'].includes(info.messageKey));
+    message.textContent = message.hidden ? '' : feedback;
+    $('#update-notes-title').textContent = t('notes', { version: info.target || info.version });
+    const notes = info.localizedNotes;
+    $('#update-notes').textContent = notes?.[i18n.locale] || notes?.default || info.notes || notes?.en || notes?.['zh-CN']
+      || t(info.loadingNotes || (info.busy && info.messageKey === 'available') ? 'loadingNotes' : 'noNotes');
+
+    function queue(command) {
+      if (button.disabled) return;
+      pending = { command, target: info.target };
+      sync(info, true);
+    }
+    button.onclick = () => {
+      if (action !== 'restart') return queue(action);
+      dialog.dataset.target = info.target;
+      dialog.returnValue = '';
+      dialog.querySelector('[value="defer"]').hidden = info.deferred;
+      dialog.onclose = () => {
+        if (dialog.returnValue === 'restart' || dialog.returnValue === 'defer') queue(dialog.returnValue);
+      };
+      dialog.showModal();
+    };
+    auto.onchange = () => queue(auto.checked ? 'auto' : 'ask');
+  };
 }
 
 // Serialized by the CDP mounter, so keep all DOM dependencies local.
