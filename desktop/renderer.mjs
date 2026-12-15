@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -55,7 +55,18 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     #codex-powertools-entry[data-menu-row][aria-current="page"]{background:var(--color-token-list-hover-background,rgba(128,128,128,.12));font-weight:500}
     #codex-powertools-entry:not([data-menu-row])[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
     #codex-powertools-entry .entry-icon{position:relative;display:inline-flex}
-    #codex-powertools-entry[data-update-ready] .entry-icon::after{content:"";position:absolute;right:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa);pointer-events:none}
+    #codex-powertools-menu-row{position:relative;min-width:0;width:100%}
+    #codex-powertools-entry[data-menu-row][data-update-ready]{padding-inline-end:56px}
+    #codex-powertools-new{
+      -webkit-app-region:no-drag;position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);
+      border:1px solid color-mix(in srgb,currentColor 26%,transparent);border-radius:999px;padding:0 7px;min-width:39px;
+      color:light-dark(#135cc9,#5496ff);background:color-mix(in srgb,currentColor 11%,transparent);
+      font:600 11px/16px Inter,-apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer
+    }
+    #codex-powertools-new[hidden]{display:none}
+    #codex-powertools-new:enabled:is(:hover,:focus-visible){background:#246be5;color:#fff;border-color:#246be5}
+    #codex-powertools-new:disabled{cursor:progress}
+    #codex-powertools-entry:not([data-menu-row])[data-update-ready] .entry-icon::after{content:"";position:absolute;right:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--color-text-accent,#589afa);pointer-events:none}
     #codex-powertools-entry-tip{
       position:fixed;z-index:60;pointer-events:none;white-space:nowrap;
       background:var(--tooltip-background-color,light-dark(#1a1c1f,#fff));
@@ -73,36 +84,47 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   entry.type = 'button';
   entry.setAttribute('aria-label', name);
   entry.setAttribute('aria-controls', host.id);
+  const menuRow = document.createElement('div');
+  menuRow.id = 'codex-powertools-menu-row';
+  const badge = document.createElement('button');
+  badge.id = 'codex-powertools-new';
+  badge.type = 'button';
+  badge.hidden = true;
+  menuRow.append(entry, badge);
   const tip = document.createElement('div');
   tip.id = entry.id + '-tip';
   tip.setAttribute('role', 'tooltip');
   tip.textContent = name;
   let tipTimer;
-  function showTip() {
+  function showTip(control) {
     clearTimeout(tipTimer);
     if (!entry.isConnected || (entry.hasAttribute('data-menu-row') && !entry.hasAttribute('data-update-ready'))) return;
-    document.body.append(tip);
+    tip.textContent = control.getAttribute('aria-label');
+    if (!tip.isConnected) document.body.append(tip);
     const rect = entry.getBoundingClientRect();
     const height = tip.offsetHeight;
     const top = rect.top + (rect.height - height) / 2;
-    tip.style.left = rect.right + 2 + 'px';
+    tip.style.left = Math.max(0, Math.min(rect.right + 4, innerWidth - tip.offsetWidth - 4)) + 'px';
     tip.style.top = Math.max(0, Math.min(top, innerHeight - height)) + 'px';
-    entry.setAttribute('aria-describedby', tip.id);
+    control.setAttribute('aria-describedby', tip.id);
   }
   function hideTip() {
     clearTimeout(tipTimer);
     tip.remove();
     entry.removeAttribute('aria-describedby');
+    badge.removeAttribute('aria-describedby');
   }
   function dismissTip(event) {
     if (event.key === 'Escape') hideTip();
   }
-  entry.addEventListener('pointerenter', event => {
-    if (event.pointerType !== 'touch') tipTimer = setTimeout(showTip, 250);
-  });
-  entry.addEventListener('pointerleave', hideTip);
-  entry.addEventListener('focus', () => { if (entry.matches(':focus-visible')) showTip(); });
-  entry.addEventListener('blur', hideTip);
+  for (const control of [entry, badge]) {
+    control.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch') tipTimer = setTimeout(() => showTip(control), 250);
+    });
+    control.addEventListener('pointerleave', hideTip);
+    control.addEventListener('focus', () => { if (control.matches(':focus-visible')) showTip(control); });
+    control.addEventListener('blur', hideTip);
+  }
   // Keep rail, header and metric glyphs on the same 24-unit stroke grid.
   function glyph(path) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -126,7 +148,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   row.className = 'flex min-w-0 flex-1 items-center gap-nav-row-content text-base';
   view.querySelector('.brand-icon').append(glyph(gauge));
   const $ = selector => view.querySelector(selector);
-  let currentUpdate;
+  let currentUpdate = payload.updates;
   let versionMode = state?.versionMode === 'commit' ? 'commit' : 'version';
   const buildVersion = payload.build?.version ?? '';
   const buildCommit = payload.build?.commit ?? '';
@@ -161,18 +183,39 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       renderVersion(currentUpdate);
     };
   }
-  const controls = installUpdateControls($, i18n);
+  const controls = installUpdateControls($, i18n, badge, showUpdate);
+  badge.addEventListener('click', hideTip);
+  const toast = document.createElement('div');
+  const notice = toast.attachShadow({ mode: 'open' });
+  notice.append($('#update-toast').content.cloneNode(true));
+  notice.querySelector('.icon').append(glyph(gauge));
+  function showUpdate(apply) {
+    if (!host.isConnected) open();
+    if (!host.isConnected) return false;
+    selectTab('settings');
+    $('#software-update').scrollIntoView({ block: 'center' });
+    const action = $('#update-action');
+    action.focus({ preventScroll: true });
+    if (apply) action.click();
+    return true;
+  }
+  const syncToast = installUpdateToast(toast, i18n, showUpdate);
   function syncUpdates(info, force = false) {
     currentUpdate = info;
     if (!info && !buildVersion && !buildCommit) return;
     $('#software-update').hidden = false;
     renderVersion(info);
     entry.toggleAttribute('data-update-ready', Boolean(info?.target));
-    tip.textContent = info?.target ? t('entry.updateReady') : name;
-    entry.setAttribute('aria-label', tip.textContent);
-    return controls(info, force);
+    entry.setAttribute('aria-label', info?.target ? t('entry.updateReady') : name);
+    const command = controls(info, force);
+    if (tip.isConnected) {
+      const control = badge.hasAttribute('aria-describedby') ? badge : entry;
+      if (badge.hidden && entry.hasAttribute('data-menu-row')) hideTip();
+      else if (tip.textContent !== control.getAttribute('aria-label')) showTip(control);
+    }
+    syncToast(info, entry.isConnected && !(host.isConnected && tab === 'settings'), $('#update-action').disabled);
+    return command;
   }
-  syncUpdates(payload.updates);
 
   const formatTime = value => i18n.locale === 'en' ? i18n.formatNumericDate(value)
     : new Date(value).toLocaleString(i18n.intlLocale, { hour12: false });
@@ -807,7 +850,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     ':is(#app-shell-sidebar, [data-app-shell-left-panel-appearance]) :is(button, a, [role="link"])'
   ].join(',');
   function leaveForNavigation(event) {
-    if (!host.isConnected || entry.contains(event.target)) return;
+    if (!host.isConnected || entry.contains(event.target) || badge.contains(event.target)) return;
     if (event.target.closest?.(sidebarNavigation)) close();
   }
   entry.onclick = () => { if (host.isConnected) close(); else open(); };
@@ -846,7 +889,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     i18n.sync();
     liveQuota.sync();
     appearance.sync();
-    mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTip });
+    mountEntry({ rail, sidebar, entry, entryIcon, row, label, menuRow, hideTip });
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(mount); }
   appearance.attach();
@@ -902,7 +945,9 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       window.removeEventListener('resize', hideTip);
       hideTip();
       style.remove();
+      toast.remove();
       host.remove();
+      menuRow.remove();
       entry.remove();
       delete window[key];
     }
@@ -915,15 +960,55 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   return { mounted: entry.isConnected, cycle: syncCycle(payload.cycleResult), visible: entry.getBoundingClientRect().width > 0 };
 }
 
+// The daemon polls all windows. Only the foreground window should show the notice.
+export function installUpdateToast(toast, i18n, showUpdate) {
+  const $ = selector => toast.shadowRoot.querySelector(selector);
+  const key = 'codex-powertools.dismissed-update';
+  let dismissed, rendered;
+  return function sync(info, eligible, locked) {
+    const target = info?.target;
+    if (!target || !eligible || locked || info.deferred || info.trial || !document.hasFocus()) {
+      toast.remove();
+      return;
+    }
+    try { dismissed = localStorage.getItem(key) || dismissed; } catch {}
+    if (dismissed === target) {
+      toast.remove();
+      return;
+    }
+    const signature = [target, info.ready, info.activation, i18n.locale].join('|');
+    if (signature !== rendered) {
+      rendered = signature;
+      const t = name => i18n.t('settings.update.' + name, { version: target });
+      toast.lang = i18n.locale;
+      $('strong').textContent = t(info.ready ? 'noticeReady' : 'noticeAvailable');
+      $('.dismiss').setAttribute('aria-label', t('dismissNotice'));
+      $('.view').textContent = t('viewUpdate');
+      $('.apply').textContent = t('apply');
+      // Restarts always go through the existing confirmation dialog in Settings.
+      $('.apply').hidden = !info.ready || info.activation !== 'reload';
+      function dismiss() {
+        dismissed = target;
+        try { localStorage.setItem(key, target); } catch {}
+        toast.remove();
+      }
+      $('.dismiss').onclick = dismiss;
+      $('.view').onclick = () => { if (showUpdate(false)) dismiss(); };
+      $('.apply').onclick = () => { if (showUpdate(true)) dismiss(); };
+    }
+    if (!toast.isConnected) document.body.append(toast);
+  };
+}
+
 // Serialized by the CDP mounter, so keep all DOM dependencies local.
-export function installUpdateControls($, i18n) {
+export function installUpdateControls($, i18n, badge, showUpdate) {
   const button = $('#update-action');
   const auto = $('#update-auto');
   const dialog = $('#update-confirm');
   const message = $('#update-message');
   const t = (key, params) => i18n.t('settings.update.' + key, params);
   const progress = {
-    check: 'updates.msg.checking', download: 'updates.msg.downloading',
+    check: 'updates.msg.checking', download: 'updates.msg.downloading', update: 'updates.msg.downloading',
     apply: 'settings.update.applying', restart: 'settings.update.restarting'
   };
   let pending, sent, last;
@@ -938,6 +1023,7 @@ export function installUpdateControls($, i18n) {
     if (!force && !sent && signature === last) return;
     if (!force) sent = undefined;
     last = signature;
+    if (badge) badge.hidden = !info?.target;
     button.hidden = !info;
     $('#update-auto-row').hidden = !info;
     $('#update-status-row').hidden = !info;
@@ -959,6 +1045,17 @@ export function installUpdateControls($, i18n) {
       : info.trial ? t('applying')
       : info.busy ? i18n.t(info.messageKey === 'downloading' ? progress.download : progress.check)
       : t(action);
+    if (badge && info.target) {
+      badge.disabled = locked;
+      badge.textContent = locked ? '…' : 'New';
+      const prompt = info.activation === 'restart' ? (info.ready ? 'confirmRestart' : 'download') : 'updateNow';
+      badge.setAttribute('aria-label', 'Powertools v' + info.target + ' · ' + (locked ? button.textContent : t(prompt)));
+      badge.onclick = () => {
+        if (button.disabled) return;
+        if (info.activation === 'restart') return showUpdate(true);
+        queue(info.ready ? 'apply' : 'update');
+      };
+    }
     auto.checked = command === 'auto' || (command !== 'ask' && info.auto);
     const feedback = info.deferred ? i18n.t('updates.msg.deferred') : i18n.translateUpdateMessage(info);
     message.hidden = locked || !feedback || (!info.deferred && ['available', 'ready'].includes(info.messageKey));
@@ -988,7 +1085,7 @@ export function installUpdateControls($, i18n) {
 }
 
 // Serialized by the CDP mounter, so keep all DOM dependencies local.
-export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTip }) {
+export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, menuRow, hideTip }) {
   let anchor;
   if (!rail && sidebar) {
     // More has no destination ID. Restrict matching to navigation rows, never chat titles.
@@ -1002,7 +1099,7 @@ export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTi
   anchor ??= rail?.querySelector('[data-sidebar-destination="builtin:sites"]')
     ?? rail?.querySelector('[data-sidebar-destination="builtin:pull-requests"]')
     ?? rail?.querySelector('[data-sidebar-destination="builtin:customize"]');
-  if (!anchor) { hideTip(); entry.remove(); return; }
+  if (!anchor) { hideTip(); menuRow.remove(); entry.remove(); return; }
   if (entry.firstElementChild !== (menu ? row : entryIcon)) {
     hideTip();
     entry.toggleAttribute('data-menu-row', menu);
@@ -1019,5 +1116,8 @@ export function mountEntry({ rail, sidebar, entry, entryIcon, row, label, hideTi
     if (value == null) entry.removeAttribute(attr);
     else if (entry.getAttribute(attr) !== value) entry.setAttribute(attr, value);
   }
-  if (anchor.nextElementSibling !== entry) { hideTip(); anchor.after(entry); }
+  if (menu && entry.parentElement !== menuRow) menuRow.prepend(entry);
+  if (!menu) menuRow.remove();
+  const item = menu ? menuRow : entry;
+  if (anchor.nextElementSibling !== item) { hideTip(); anchor.after(item); }
 }

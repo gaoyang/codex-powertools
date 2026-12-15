@@ -57,7 +57,8 @@ async function fixture(t, { onNotes, activation = 'reload', worker = "export asy
 test('current notes load independently, survive relaunch and switch to the target on update', async t => {
   const f = await fixture(t);
   const attach = { action: 'attach', pid: 42 };
-  f.store.save({ lastCheck: 100000000 });
+  f.store.save({ lastCheck: 100000000, lastCheckPid: attach.pid });
+  f.updates = f.make();
   const loading = f.updates.tick(attach);
   assert.equal(f.updates.snapshot().loadingNotes, true);
   assert.equal(f.updates.snapshot().busy, false);
@@ -75,7 +76,7 @@ test('current notes load independently, survive relaunch and switch to the targe
   assert.equal(f.make().snapshot().localizedNotes, undefined);
 });
 
-test('attached checks run promptly, respect recent checks across launches and refresh after 15 minutes', async t => {
+test('attached checks survive daemon reloads and refresh after 15 minutes', async t => {
   const f = await fixture(t);
   const attach = { action: 'attach', pid: 42 };
   await f.updates.action('ask');
@@ -88,24 +89,40 @@ test('attached checks run promptly, respect recent checks across launches and re
   resumed.tick(attach);
   assert.equal(resumed.snapshot().busy, false);
   f.advance(1);
-  resumed.tick({ action: 'idle' });
-  assert.equal(resumed.snapshot().busy, false);
   const refresh = resumed.tick(attach);
   assert.equal(resumed.snapshot().busy, true);
   await refresh;
+});
+
+test('each new Codex launch checks once even during the normal refresh interval', async t => {
+  const f = await fixture(t);
+  const attach = { action: 'attach', pid: 42 };
+  const checks = () => f.addresses.filter(url => url.endsWith('/release.json')).length;
+  await f.updates.action('ask');
+  await f.updates.action('check');
+  const first = f.updates.tick(attach);
+  f.updates.tick(attach);
+  await first;
+  await f.updates.tick(attach);
+  assert.equal(checks(), 2);
+  await f.updates.tick({ ...attach, pid: 43 });
+  assert.equal(checks(), 3);
+  await f.updates.tick({ action: 'idle' });
+  await f.updates.tick({ ...attach, pid: 43 });
+  assert.equal(checks(), 4);
 });
 
 test('verified target is visible before notes arrive and survives a failed signature check', async t => {
   let pending;
   const f = await fixture(t, { onNotes: () => { pending = f.updates.snapshot(); } });
   await f.updates.action('ask');
-  await f.updates.action('check');
+  const attach = { action: 'attach', pid: 42 };
+  await f.updates.tick(attach);
   assert.equal(pending.target, f.target);
   assert.equal(pending.notes, f.metadata.notes);
   f.envelope.manifest += ' ';
   await f.updates.action('check');
   assert.equal(f.updates.snapshot().target, f.target);
-  const attach = { action: 'attach', pid: 42 };
   f.advance(5 * 60_000 - 1);
   f.updates.tick(attach);
   assert.equal(f.updates.snapshot().busy, false);
@@ -145,7 +162,7 @@ test('ask first persists and deferred restart waits until Codex exits', async t 
   assert.equal(f.restarts, 0);
   await updates.action('defer', f.target);
   const resumed = f.make();
-  resumed.tick({ action: 'attach', pid: 99 });
+  await resumed.tick({ action: 'attach', pid: 99 });
   assert.equal(f.restarts, 0);
   resumed.tick({ action: 'idle' });
   assert.equal(f.restarts, 1);
@@ -188,7 +205,7 @@ test('confirmed restart records only the currently attached PID', async t => {
   await f.updates.action('check');
   await f.updates.action('restart', f.target);
   assert.equal(f.restarts, 0);
-  f.updates.tick({ action: 'attach', pid: 100 });
+  await f.updates.tick({ action: 'attach', pid: 100 });
   await f.updates.action('restart', f.target);
   assert.equal(f.store.read().restartPid, 100);
   assert.equal(f.restarts, 1);
@@ -222,4 +239,28 @@ test('pack embeds git commit build info and staged installs read it without .git
   const dirName = await stage(root, packed, { version, bytes: packed.length, sha256: digest(packed) });
   const stagedInfo = await readBuildInfo(path.join(root, 'versions', dirName));
   assert.deepEqual(stagedInfo, { version, commit: embedded.commit });
+});
+
+test('one-click update only applies a verified reload package for the requested version', async t => {
+  const f = await fixture(t);
+  await f.updates.action('ask');
+  await f.updates.action('check');
+  await f.updates.action('update', 'unrelated');
+  assert.equal(f.restarts, 0);
+  await f.updates.action('update', f.target);
+  assert.equal(f.restarts, 1);
+  assert.equal(f.store.read().previous, f.original);
+  const bad = await fixture(t);
+  await bad.updates.action('ask');
+  await bad.updates.action('check');
+  bad.corrupt();
+  await bad.updates.action('update', bad.target);
+  assert.equal(bad.restarts, 0);
+  assert.equal(bad.store.read().active, bad.original);
+  const restart = await fixture(t, { activation: 'restart' });
+  await restart.updates.action('ask');
+  await restart.updates.action('check');
+  await restart.updates.action('update', restart.target);
+  assert.equal(restart.restarts, 0);
+  assert.equal(restart.store.read().active, restart.original);
 });

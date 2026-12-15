@@ -122,18 +122,29 @@ test('sidebar entry follows More across rerenders and falls back to the last des
     replaceChildren(child) { this.firstElementChild = child; }
   };
   const row = { replaceChildren(...children) { this.children = children; } };
+  const menuRow = {
+    prepend(button) { button.parentElement = this; },
+    remove() { this.removed = true; }
+  };
   const entryIcon = {}, label = {};
   const plugins = item('Plugins', true);
   let items = [plugins, item('More')];
   const sidebar = { querySelectorAll: () => items };
-  const sync = () => mount({ sidebar, entry, row, label, entryIcon, hideTip() {} });
+  const sync = () => mount({ sidebar, entry, row, label, entryIcon, menuRow, hideTip() {} });
   sync();
   sync();
   assert.deepEqual(row.children, [entryIcon, label]);
   assert.equal(entry.className, 'native-row');
+  assert.equal(items[1].nextElementSibling, menuRow);
+  assert.equal(entry.parentElement, menuRow);
   items = [plugins, item('更多'), entry];
   sync();
   items = [plugins, entry];
   sync();
   assert.deepEqual(placements, ['More', '更多', 'Plugins']);
+  const anchor = { ...item('Sites'), matches: () => true };
+  mount({ rail: { querySelector: () => anchor }, entry, row, label, entryIcon, menuRow, hideTip() {} });
+  assert.equal(menuRow.removed, true);
+  assert.equal(anchor.nextElementSibling, entry);
+  assert.equal(entry.firstElementChild, entryIcon);
 });

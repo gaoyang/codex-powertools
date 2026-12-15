@@ -50,6 +50,8 @@ export function createUpdates({ root, store, version, restart, download = get, n
   let message = initial.notice || (initial.staged ? '更新已就绪' : candidate ? '有新版本可用' : '');
   let messageKey = initial.notice ? undefined : (initial.staged ? 'ready' : candidate ? 'available' : undefined);
   let pid;
+  // A daemon reload can reattach to the same Codex process.
+  let checkedPid = initial.lastCheckPid;
   const idleStart = now() + 30_000;
   let failedAt;
   let notesRetryAt = 0;
@@ -79,6 +81,9 @@ export function createUpdates({ root, store, version, restart, download = get, n
   }
 
   async function check() {
+    // Capture before awaiting I/O so a launch during a check still gets its own check.
+    const launchPid = pid;
+    if (launchPid) checkedPid = launchPid;
     setStatus('正在检查更新…', 'checking');
     const bytes = await download(upstream + '/latest/download/release.json', 65536, true);
     let nextCandidate;
@@ -109,7 +114,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
       } catch { /* Keep the signed summary available when GitHub is unreachable. */ }
     } else if (bytes) setStatus('已是最新版本', 'upToDate');
     else setStatus('暂无公开更新', 'noReleases');
-    store.save({ lastCheck: now(), available: candidate ?? null });
+    store.save({ lastCheck: now(), lastCheckPid: launchPid ?? null, available: candidate ?? null });
     failedAt = undefined;
     if (candidate && !store.read().deferred && store.read().auto !== false && store.read().staged?.version !== candidate.version) await fetchPackage();
   }
@@ -152,6 +157,10 @@ export function createUpdates({ root, store, version, restart, download = get, n
         store.save({ auto: command === 'auto' });
         if (command === 'auto' && candidate && !s.ready) await fetchPackage();
       } else if (target && target === s.target) {
+        if (command === 'update' && candidate && !s.ready && s.activation === 'reload') {
+          await fetchPackage();
+          apply();
+        }
         if (command === 'download' && candidate && !s.ready) await fetchPackage();
         if (command === 'apply' && s.ready && s.activation === 'reload') apply();
         if (command === 'defer' && s.ready && s.activation === 'restart') {
@@ -168,6 +177,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
   }
   function tick(decision) {
     pid = decision.action === 'attach' ? decision.pid : null;
+    if (decision.action === 'idle') checkedPid = undefined;
     const state = store.read();
     if (busy || state.previous) return;
     if (decision.action === 'idle' && state.deferred && state.staged) return apply();
@@ -178,7 +188,7 @@ export function createUpdates({ root, store, version, restart, download = get, n
     const interval = failedAt === undefined
       ? (attached ? activeInterval : idleInterval)
       : (attached ? 5 * minute : 60 * minute);
-    if (last === undefined || last > time || time - last >= interval) return action('check');
+    if ((attached && pid !== checkedPid) || last === undefined || last > time || time - last >= interval) return action('check');
     if (attached && !candidate && !state.staged && !loadingNotes && time >= notesRetryAt &&
         (state.currentNotes?.version !== version || !state.currentNotes.localizedNotes)) return loadCurrentNotes();
   }

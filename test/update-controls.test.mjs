@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { installUpdateControls } from '../desktop/renderer.mjs';
+import { runInNewContext } from 'node:vm';
+import { installUpdateControls, installUpdateToast } from '../desktop/renderer.mjs';
 import { installI18n, MESSAGES } from '../desktop/i18n.mjs';
 
 function panel() {
@@ -8,7 +9,10 @@ function panel() {
   const $ = id => elements[id] ??= { classList: { toggle() {} } };
   const i18n = installI18n(MESSAGES, 'zh-CN');
   const install = new Function('return (' + installUpdateControls.toString() + ')')();
-  return { $, i18n, sync: install($, i18n), button: $('#update-action') };
+  const badge = { setAttribute(key, value) { this[key] = value; } };
+  const requests = [];
+  const sync = install($, i18n, badge, apply => requests.push(apply));
+  return { $, i18n, sync, button: $('#update-action'), badge, requests };
 }
 
 test('one button stays locked across dispatch and follows check, download and apply', () => {
@@ -80,4 +84,83 @@ test('no update and errors restore the button while keeping the current changelo
     assert.equal($('#update-message').textContent, result.message || '已是最新版本');
     assert.equal($('#update-notes').textContent, '当前日志');
   }
+});
+
+test('update notices follow focus, respect dismissal across windows and only apply reloads directly', () => {
+  const storage = new Map();
+  const localStorage = {
+    getItem: key => storage.get(key),
+    setItem: (key, value) => storage.set(key, value)
+  };
+  const actions = [];
+  let focused = 1;
+  function makeWindow(id) {
+    const elements = {};
+    const $ = selector => elements[selector] ??= { setAttribute() {} };
+    const toast = { shadowRoot: { querySelector: $ }, isConnected: false, remove() { this.isConnected = false; } };
+    const document = { hasFocus: () => focused === id, body: { append(node) { node.isConnected = true; } } };
+    const install = runInNewContext('(' + installUpdateToast + ')', { document, localStorage });
+    const i18n = installI18n(MESSAGES, 'zh-CN');
+    const sync = install(toast, i18n, apply => actions.push(apply));
+    return { $, toast, sync, i18n };
+  }
+  const a = makeWindow(1), b = makeWindow(2);
+  const info = { target: '1.2.3', ready: false, activation: 'reload' };
+  a.sync(info, true, true);
+  assert.equal(a.toast.isConnected, false);
+  a.sync(info, true, false);
+  b.sync(info, true, false);
+  assert.equal(a.toast.isConnected, true);
+  assert.equal(b.toast.isConnected, false);
+  assert.equal(a.$('strong').textContent, 'Powertools v1.2.3 可用');
+  assert.equal(a.$('.apply').hidden, true);
+  a.$('.dismiss').onclick();
+  assert.equal(a.toast.isConnected, false);
+  focused = 2;
+  b.sync(info, true, false);
+  assert.equal(b.toast.isConnected, false);
+  const ready = { ...info, target: '1.2.4', ready: true };
+  b.sync(ready, true, false);
+  assert.equal(b.toast.isConnected, true);
+  assert.equal(b.$('.apply').hidden, false);
+  b.i18n.setHostLocale('en');
+  b.sync(ready, true, false);
+  assert.equal(b.$('strong').textContent, 'Powertools v1.2.4 is ready');
+  b.$('.apply').onclick();
+  assert.equal(b.toast.isConnected, false);
+  const restart = { ...ready, target: '1.2.5', activation: 'restart' };
+  b.sync({ ...restart, deferred: true }, true, false);
+  assert.equal(b.toast.isConnected, false);
+  b.sync(restart, true, false);
+  assert.equal(b.$('.apply').hidden, true);
+  b.$('.view').onclick();
+  assert.deepEqual(actions, [true, false]);
+});
+
+test('New badge updates a specific version once and routes restart actions through settings', () => {
+  const { sync, badge, requests } = panel();
+  const info = { version: '1.0.0', target: '1.1.0', activation: 'reload' };
+  sync({ version: info.version });
+  assert.equal(badge.hidden, true);
+  sync(info);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, 'New');
+  assert.equal(badge['aria-label'], 'Powertools v1.1.0 · 点击立即更新');
+  badge.onclick();
+  assert.equal(badge.disabled, true);
+  badge.onclick();
+  assert.deepEqual(sync(info), { command: 'update', target: info.target });
+  assert.equal(sync({ ...info, busy: true }), undefined);
+  assert.equal(badge.disabled, true);
+  const ready = { ...info, ready: true };
+  sync(ready);
+  badge.onclick();
+  assert.deepEqual(sync(ready), { command: 'apply', target: info.target });
+  const restart = { ...ready, activation: 'restart' };
+  sync(restart);
+  badge.onclick();
+  assert.deepEqual(requests, [true]);
+  assert.equal(sync(restart), undefined);
+  sync({ version: info.target });
+  assert.equal(badge.hidden, true);
 });
