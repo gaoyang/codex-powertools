@@ -21,6 +21,7 @@
 - **像素浪潮**：可选的输入框动效，像素随光标移动并流入发送按钮。可在外观设置中交互预览输入框动效。
 - **终端仔**：空闲时沿输入框上沿散步的像素小人。它会变出一辆小跑车来回兜风，下车后挥挥手、打个盹。
 - **滑动块粒子动效**：为模型选择器滑动块提供随推理强度档位与极速模式变化的渐变光晕和粒子动效。
+- **软件更新**：每次启动 Codex 时检查更新。发现新版后，右上角会显示通知。悬停在侧栏 Powertools 右侧的 **New** 标记上可查看版本，点击即可更新。需要重启 Codex 时会先请你确认。
 - **双语界面**：支持简体中文与 English，默认自动跟随 Codex 语言。
 
 本项目致敬并参考了 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)。
@@ -83,10 +84,10 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ### 方式二：手动在终端安装（macOS / Windows 无感守护）
 
-按最新正式稳定版本标签（当前为 `v0.5.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台守护进程（macOS 使用 `LaunchAgent`，Windows 使用当前用户级 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启 + 无窗口后台守护，均无需管理员权限，也无需 `npm install`）：
+按最新正式稳定版本标签（当前为 `v0.5.1`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）将仓库克隆到固定目录并运行一次安装命令，即可注册后台守护进程（macOS 使用 `LaunchAgent`，Windows 使用当前用户级 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 自启 + 无窗口后台守护，均无需管理员权限，也无需 `npm install`）：
 
 ```sh
-git clone --branch v0.5.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.5.1 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
