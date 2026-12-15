@@ -396,7 +396,7 @@ test('composer effects keep their selection and preview independently of the idl
   }
   let app;
   try {
-    const choices = new Map(['pixels', 'example'].map(kind => {
+    const choices = new Map(['pixels', 'buddy'].map(kind => {
       const button = doc.createElement('button');
       button.setAttribute('data-composer-effect', kind);
       button.dataset.composerEffect = kind;
@@ -408,8 +408,16 @@ test('composer effects keep their selection and preview independently of the idl
     sample.setAttribute('id', 'composer-effect-sample');
     const sampleSend = doc.createElement('span');
     sampleSend.setAttribute('id', 'composer-effect-sample-send');
-    sample.append(sampleSend);
-    view.append(...choices.values(), toggle, sample);
+    const hint = doc.createElement('span');
+    hint.setAttribute('data-i18n', 'settings.composerEffect.previewHint');
+    sample.append(hint, sampleSend);
+    const buddyOptions = doc.createElement('label');
+    buddyOptions.setAttribute('id', 'composer-buddy-size');
+    const size = doc.createElement('input');
+    size.setAttribute('type', 'range');
+    const output = doc.createElement('output');
+    buddyOptions.append(size, output);
+    view.append(...choices.values(), toggle, buddyOptions, sample);
     view.host.isConnected = true;
     settings.hidden = false;
     const setEffect = effect => choices.get(effect).onclick();
@@ -436,7 +444,12 @@ test('composer effects keep their selection and preview independently of the idl
     const targets = new Map();
     const mount = layer => ({ update(button) { targets.set(layer, button); }, dispose() { targets.delete(layer); } });
     const mountBeam = () => ({ update() {}, dispose() {} });
-    const install = () => installAppearance(view, '', {}, mountBeam, null, null, '', null, { pixels: mount, example: mount });
+    const sizes = new Map();
+    const buddy = layer => ({
+      update(button, dark, percent) { sizes.set(layer, percent); },
+      dispose() { sizes.delete(layer); }
+    });
+    const install = () => installAppearance(view, '', {}, mountBeam, null, null, '', null, { pixels: mount, buddy });
     app = install();
     app.attach();
     const findEffect = target => target.querySelector('[data-cpt-composer-effect]');
@@ -499,20 +512,36 @@ test('composer effects keep their selection and preview independently of the idl
     assert.ok(layer());
 
     setEnabled(false);
-    setEffect('example');
-    assert.deepEqual(selected(), ['example']);
+    assert.match(hint.textContent, /发送按钮/);
+    assert.equal(buddyOptions.hidden, true);
+    setEffect('buddy');
+    assert.equal(buddyOptions.hidden, false);
+    assert.equal(output.textContent, '100%');
+    size.oninput({ target: { value: '135' } });
+    assert.equal(output.textContent, '135%');
+    assert.equal(sizes.get(findEffect(sample)), 135);
+    assert.equal(JSON.parse(saved).buddySize, 135);
+    assert.match(hint.textContent, /终端仔/);
+    assert.deepEqual(selected(), ['buddy']);
     assert.equal(layer(), null);
-    assert.equal(findEffect(sample).getAttribute('data-cpt-composer-effect'), 'example');
+    assert.equal(findEffect(sample).getAttribute('data-cpt-composer-effect'), 'buddy');
 
     app.dispose();
     app = install();
     app.attach();
     app.sync();
-    assert.deepEqual(selected(), ['example']);
+    assert.deepEqual(selected(), ['buddy']);
     assert.equal(toggle.checked, false);
     assert.equal(layer(), null);
     setEnabled(true);
-    assert.equal(layer().getAttribute('data-cpt-composer-effect'), 'example');
+    assert.equal(layer().getAttribute('data-cpt-composer-effect'), 'buddy');
+    assert.equal(sizes.get(layer()), 135);
+    size.oninput({ target: { value: '50' } });
+    assert.equal(sizes.get(layer()), 50);
+    assert.equal(sizes.get(findEffect(sample)), 50);
+    setEffect('pixels');
+    assert.equal(buddyOptions.hidden, true);
+    assert.equal(sizes.size, 0);
 
     for (const [legacy, enabled] of [[{ composerEffect: 'off' }, false], [{ composerEffect: 'pixels' }, true], [{ composerParticles: true }, true]]) {
       app.dispose();
@@ -550,6 +579,7 @@ test('overview settings contain the composer effect selector and effect previews
   assert.match(composer, /<section id="composer-options"[\s\S]*?<h3[^>]*>工作时<\/h3>[\s\S]*?role="switch"[\s\S]*?id="composer-sample" class="composer-effect-sample"[\s\S]*?<\/section>/);
   assert.match(composer, /<section id="composer-effect-options"[\s\S]*?<h3[^>]*>空闲时<\/h3>[\s\S]*?id="composer-effect-enabled"[^>]*role="switch"[\s\S]*?id="composer-effect-sample" class="composer-effect-sample"[\s\S]*?<\/section>/);
   assert.match(composer, /class="palettes" role="group" aria-labelledby="composer-idle-effect-label">\s*<button[^>]*data-composer-effect="pixels"[^>]*>像素浪潮<\/button>/);
+  assert.match(composer, /data-composer-effect="buddy"[^>]*>终端仔<\/button>/);
   assert.match(html, /id="sidebar-options"[\s\S]*?<h2[^>]*>侧栏会话动效<\/h2>/);
   assert.match(html, /id="power-slider-options"[\s\S]*?<h2[^>]*>滑动块粒子动效<\/h2>[\s\S]*?role="switch"[^>]*aria-label="滑动块粒子动效"/);
   assert.match(html, /id="power-slider-sample"[^>]*data-model-picker-power-slider[\s\S]*?class="Track-sample"[\s\S]*?class="Range-sample"[\s\S]*?class="ThumbScale-sample"[\s\S]*?class="ThumbInput-sample"[\s\S]*?id="power-slider-fast"/);

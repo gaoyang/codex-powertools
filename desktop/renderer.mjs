@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, installUpdateControls, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -695,7 +695,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const mergedReport = () => withLiveQuota(report);
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view, mergedReport(), i18n);
-  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles });
+  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy });
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
   const overviewReport = () => withLiveQuota(usage === 'current' ? currentReport : report);

@@ -328,6 +328,12 @@ fieldset:disabled .sample-thread-spinner {animation-play-state:paused}
     linear-gradient(#41c9e2 0 0) 4px 8px/3px 3px no-repeat,
     linear-gradient(#ae65f4 0 0) 8px 8px/3px 3px no-repeat;
 }
+.palettes [data-composer-effect="buddy"]::before {
+  width:12px;height:9px;border-radius:3px;box-shadow:inset 0 0 0 2px #51cbb2;
+  background:linear-gradient(#afffe0 0 0) 4px 3px/1px 3px no-repeat,
+    linear-gradient(#afffe0 0 0) 7px 3px/1px 3px no-repeat,#172e40;
+}
+#composer-buddy-size {flex-wrap:wrap}
 .composer-effect-sample {position:relative;margin-top:auto;min-height:96px;padding:12px 14px 36px;border:1px solid var(--line);border-radius:16px;background:var(--base);color:var(--muted);font-size:12px}
 .composer-effect-send {position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:var(--text);color:var(--base);font-size:18px;line-height:1}
 @container (max-width:700px) {
@@ -458,8 +464,16 @@ input[type=search]:focus-visible {outline:0}
             <span id="composer-idle-effect-label" data-i18n="settings.composerEffect.selection">特效</span>
             <div class="palettes" role="group" aria-labelledby="composer-idle-effect-label">
               <button type="button" data-composer-effect="pixels" aria-pressed="true" data-i18n="settings.composerEffect.pixels">像素浪潮</button>
+              <button type="button" data-composer-effect="buddy" aria-pressed="false" data-i18n="settings.composerEffect.buddy">终端仔</button>
             </div>
           </div>
+          <label class="option" id="composer-buddy-size" hidden>
+            <span data-i18n="settings.composerEffect.buddySize">角色大小</span>
+            <span class="speed">
+              <input type="range" id="buddy-size" min="50" max="150" step="5" value="100" aria-label="角色大小" data-i18n-aria="settings.composerEffect.buddySize">
+              <output for="buddy-size">100%</output>
+            </span>
+          </label>
           <div id="composer-effect-sample" class="composer-effect-sample">
             <span data-i18n="settings.composerEffect.previewHint">移动鼠标试试，再悬停到发送按钮上。</span>
             <span id="composer-effect-sample-send" class="composer-effect-send" aria-hidden="true">↑</span>

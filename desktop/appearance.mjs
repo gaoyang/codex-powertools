@@ -4,7 +4,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
   const firstEffect = effects.keys().next().value;
-  const defaults = { composer:true, composerEffectEnabled:false, composerEffect:firstEffect, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
+  const defaults = { composer:true, composerEffectEnabled:false, composerEffect:firstEffect, buddySize:100, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
@@ -31,6 +31,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (['sweep','pulse-inner','pulse-outside'].includes(value?.sidebarStyle)) settings.sidebarStyle = value.sidebarStyle;
     const effect = value?.composerEffect ?? (value?.composerParticles === true ? 'pixels' : undefined);
     if (effects.has(effect)) settings.composerEffect = effect;
+    const size = value?.buddySize;
+    if (Number.isInteger(size) && size >= 50 && size <= 150 && size % 5 === 0) settings.buddySize = size;
     settings.composerEffectEnabled = typeof value?.composerEffectEnabled === 'boolean'
       ? value.composerEffectEnabled : effects.has(effect);
     if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
@@ -41,6 +43,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const decorations = new Map();
   const force = { composer: Boolean(preview?.composer && settings.composer), sidebar: Boolean(preview?.sidebar && settings.sidebar) };
   const effectToggle = view.querySelector('#composer-effect-enabled');
+  const buddyOptions = view.querySelector('#composer-buddy-size');
+  const buddySize = buddyOptions?.querySelector('input[type=range]');
   const effectChoices = view.querySelectorAll('[data-composer-effect]');
   const effectSample = view.querySelector('#composer-effect-sample');
   const effectSampleSend = view.querySelector('#composer-effect-sample-send');
@@ -432,7 +436,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const entry = decorations.get(target) || create(target,kind);
       decorations.set(target,entry);
       if (entry.effect) {
-        entry.effect.update(effectButtons.get(target),dark);
+        entry.effect.update(effectButtons.get(target),dark,settings.buddySize);
         continue;
       }
       const palette = settings[kind+'Palette'] === 'sync' ? settings.composerPalette : settings[kind+'Palette'];
@@ -488,6 +492,20 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       effectToggle.disabled = !firstEffect;
     }
     for (const choice of effectChoices) choice.setAttribute('aria-pressed', choice.dataset.composerEffect === settings.composerEffect);
+    if (buddySize) {
+      buddyOptions.hidden = settings.composerEffect !== 'buddy';
+      buddySize.value = settings.buddySize;
+      buddySize.setAttribute('aria-valuetext', settings.buddySize + '%');
+      buddyOptions.querySelector('output').textContent = settings.buddySize + '%';
+      // Reserve room above the sample for the tallest jump.
+      buddyOptions.style.marginBottom = (67.2 * settings.buddySize / 100) + 'px';
+    }
+    const hint = effectSample?.querySelector('[data-i18n]');
+    if (hint) {
+      hint.textContent = settings.composerEffect === 'buddy'
+        ? tr('settings.composerEffect.buddyHint', '终端仔要发车啦！等它下车，把鼠标凑近试试。')
+        : tr('settings.composerEffect.previewHint', '移动鼠标试试，再悬停到发送按钮上。');
+    }
     const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
@@ -506,6 +524,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     paint();
   }
+  if (buddySize) buddySize.oninput = e => save('buddySize', Number(e.target.value));
   if (effectToggle) effectToggle.onchange = e => save('composerEffectEnabled', e.target.checked);
   for (const choice of effectChoices) {
     const kind = choice.dataset.composerEffect;

@@ -153,6 +153,9 @@ export const MESSAGES = {
     'settings.composerEffect.desc': '可先预览，再决定是否启用。',
     'settings.composerEffect.selection': '特效',
     'settings.composerEffect.pixels': '像素浪潮',
+    'settings.composerEffect.buddy': '终端仔',
+    'settings.composerEffect.buddySize': '角色大小',
+    'settings.composerEffect.buddyHint': '终端仔要发车啦！等它下车，把鼠标凑近试试。',
     'settings.composerEffect.previewHint': '移动鼠标试试，再悬停到发送按钮上。',
 
     'settings.sidebar.title': '侧栏会话动效',
@@ -387,6 +390,9 @@ export const MESSAGES = {
     'settings.composerEffect.desc': 'Preview an effect before enabling it.',
     'settings.composerEffect.selection': 'Effect',
     'settings.composerEffect.pixels': 'Pixel Tide',
+    'settings.composerEffect.buddy': 'Terminal Buddy',
+    'settings.composerEffect.buddySize': 'Buddy size',
+    'settings.composerEffect.buddyHint': 'Watch Buddy take a spin, then move closer to say hello.',
     'settings.composerEffect.previewHint': 'Move your pointer around, then hover over the send button.',
 
     'settings.sidebar.title': 'Sidebar thread effects',

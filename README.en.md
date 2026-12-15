@@ -19,6 +19,7 @@
 - **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
 - **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
 - **Pixel Tide**: An optional composer effect with cursor-following pixels that flow into the send button. Preview composer effects interactively in Appearance Settings.
+- **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.
 - **Power Slider Particle Effects**: Gradient halo and particle animations on the model picker slider that respond to reasoning effort tiers and fast mode.
 - **Bilingual UI**: Supports English and Simplified Chinese, following the Codex interface language by default.
 
