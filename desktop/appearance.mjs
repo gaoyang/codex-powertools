@@ -384,6 +384,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   group.id = 'cpt-active-threads';
   group.setAttribute('role', 'group');
   const shortcuts = new Map();
+  const titleObserver = typeof ResizeObserver === 'function' && menuRow
+    ? new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        const title = target.matches('.cpt-thread-title') ? target : target.parentElement;
+        if (title) title.toggleAttribute('data-overflow', title.scrollWidth > title.clientWidth);
+      }
+    })
+    : null;
 
   const threadKey = row => {
     const id = row.getAttribute('data-app-action-sidebar-thread-id');
@@ -416,8 +424,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const copy = source?.cloneNode(true) ?? document.createElement('span');
     copy.removeAttribute('id');
     for (const child of copy.querySelectorAll('[id]')) child.removeAttribute('id');
+    for (const duplicate of copy.querySelectorAll('[data-marquee-copy]')) duplicate.remove();
     if (!source) copy.textContent = title;
+    if (item.name.firstElementChild) titleObserver?.unobserve(item.name.firstElementChild);
     item.name.replaceChildren(copy);
+    titleObserver?.observe(copy);
     Object.assign(item, { source, markup, title, classes:source?.className });
   }
 
@@ -440,8 +451,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const id = threadKey(row);
       const current = states.get(id);
       if (current?.action) continue;
-      const action = row.querySelector(pill)?.textContent.trim();
-      if (action) states.set(id, { action });
+      const label = row.querySelector(pill);
+      const action = label?.textContent.trim();
+      if (action) {
+        const approval = Boolean(label.closest('.text-chart-green'));
+        states.set(id, { action, approval });
+      }
       else if (row.querySelector('.bg-unread')) states.set(id, { unread:true });
       else if (!current) {
         const spinner = row.querySelector('[role="status"][aria-label]');
@@ -457,6 +472,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const label = state.action || (state.unread ? tr('activeThreads.unread', '未读') : '');
     if (badge.hidden !== !label) badge.hidden = !label;
     badge.toggleAttribute('data-unread', Boolean(state.unread));
+    badge.toggleAttribute('data-approval', Boolean(state.approval));
     if (badge.title !== label) badge.title = label;
     if (badge.textContent !== label) badge.textContent = label;
   }
@@ -464,6 +480,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function syncThreads(rows, states) {
     if (!settings.activeThreads || !menuRow?.isConnected) {
       group.remove();
+      titleObserver?.disconnect();
       shortcuts.clear();
       group.replaceChildren();
       return;
@@ -492,6 +509,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         item.project.append(item.prefix, item.suffix);
         button.append(item.name, item.badge, item.project);
         button.onclick = () => item.row.click();
+        titleObserver?.observe(item.name);
         shortcuts.set(id, item);
       }
       item.row = row;
@@ -508,6 +526,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     for (const [id, item] of shortcuts) {
       if (seen.has(id)) continue;
+      titleObserver?.unobserve(item.name);
+      if (item.name.firstElementChild) titleObserver?.unobserve(item.name.firstElementChild);
       item.button.remove();
       shortcuts.delete(id);
     }
@@ -843,6 +863,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     for (const [target, entry] of decorations) remove(target,entry);
     for (const cleanup of sliders.values()) cleanup();
     sliders.clear();
+    titleObserver?.disconnect();
     group.remove();
     shortcuts.clear();
     rootStyle.remove();

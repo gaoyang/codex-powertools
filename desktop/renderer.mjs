@@ -59,8 +59,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     #cpt-active-threads button{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--height-token-row,30px);padding:0 8px;border-radius:8px;text-align:start}
     #cpt-active-threads button:is(:hover,:focus-visible,[aria-current="page"]){background:var(--color-token-list-hover-background,rgba(128,128,128,.12))}
     #cpt-active-threads .cpt-thread-title{display:flex;flex:1;min-width:0;overflow:hidden;white-space:nowrap}
-    #cpt-active-threads .cpt-thread-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    #cpt-active-threads .cpt-thread-title>span{flex:none;width:max-content;max-width:none}
+    #cpt-active-threads .cpt-thread-title[data-overflow]{mask-image:linear-gradient(to right,#000 calc(100% - 12px),transparent)}
+    #cpt-active-threads .cpt-thread-title[data-overflow]:dir(rtl){mask-image:linear-gradient(to left,#000 calc(100% - 12px),transparent)}
     #cpt-active-threads .cpt-thread-badge:not([hidden]){flex:none;max-width:36%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;padding:1px 6px;font-size:.82em;color:var(--color-text-accent,#4285f4);background:color-mix(in srgb,currentColor 12%,transparent)}
+    #cpt-active-threads .cpt-thread-badge[data-approval]:not([hidden]){color:var(--color-chart-green,#16a34a);background:color-mix(in srgb,currentColor 20%,transparent)}
     #cpt-active-threads .cpt-thread-badge[data-unread]:not([hidden]){width:7px;height:7px;padding:0;font-size:0;background:var(--color-unread,var(--color-text-info,#4285f4))}
     #cpt-active-threads .cpt-thread-badge:not([hidden],[data-unread])+.cpt-thread-project{max-width:28%}
     #cpt-active-threads .cpt-thread-project:not([hidden]){display:flex;max-width:42%;font-size:.85em;white-space:nowrap}

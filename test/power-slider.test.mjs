@@ -1039,7 +1039,7 @@ test('active thread shortcuts follow native rows and persist independently of si
   doc.body.append(project, list);
   second.setAttribute('data-app-action-sidebar-project-label', '另一个项目');
   const pill = doc.createElement('span');
-  pill.className = 'inline-flex overflow-hidden rounded-full py-0.5';
+  pill.className = 'inline-flex overflow-hidden rounded-full py-0.5 text-chart-green';
   const label = doc.createElement('span');
   label.className = 'truncate';
   label.textContent = '需要审批';
@@ -1070,6 +1070,7 @@ test('active thread shortcuts follow native rows and persist independently of si
   assert.equal(projectName(waiting), '另一个项目');
   assert.equal(working.children[3].dataset.cptBeam, 'sidebar');
   assert.equal(waiting.children[1].textContent, '需要审批');
+  assert.ok(waiting.children[1].hasAttribute('data-approval'));
   assert.equal(waiting.children.length, 3);
   const dot = doc.createElement('span');
   dot.className = 'bg-unread';
@@ -1082,9 +1083,11 @@ test('active thread shortcuts follow native rows and persist independently of si
   project.setAttribute('data-app-action-sidebar-project-label', 'renamed');
   first.remove();
   label.textContent = 'Needs input';
+  pill.className = 'inline-flex overflow-hidden rounded-full py-0.5 text-accent';
   app.sync();
   assert.equal(group.children[1], working);
   assert.equal(waiting.children[1].textContent, 'Needs input');
+  assert.equal(waiting.children[1].hasAttribute('data-approval'), false);
   assert.equal(working.children[3].dataset.cptBeam, 'sidebar');
   assert.equal(projectName(working), 'renamed');
   assert.equal(projectName(waiting), '另一个项目');
