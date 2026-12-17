@@ -164,6 +164,9 @@ export const MESSAGES = {
     'settings.composerEffect.buddyHint': '终端仔要发车啦！等它下车，把鼠标凑近试试。',
     'settings.composerEffect.previewHint': '移动鼠标试试，再悬停到发送按钮上。',
 
+    'activeThreads.unread': '未读',
+    'settings.activeThreads.title': '汇总活跃会话',
+    'settings.activeThreads.desc': '在侧栏 Powertools 下方集中显示工作中、等待操作和未读的会话。',
     'settings.sidebar.title': '侧栏会话动效',
     'settings.sidebar.desc': '为侧栏中正在工作的会话显示动效。',
     'settings.sidebar.optionsAria': '侧栏会话动效选项',
@@ -413,6 +416,9 @@ export const MESSAGES = {
     'settings.composerEffect.buddyHint': 'Watch Buddy take a spin, then move closer to say hello.',
     'settings.composerEffect.previewHint': 'Move your pointer around, then hover over the send button.',
 
+    'activeThreads.unread': 'Unread',
+    'settings.activeThreads.title': 'Group active threads',
+    'settings.activeThreads.desc': 'Show working, pending and unread threads below Powertools in the sidebar.',
     'settings.sidebar.title': 'Sidebar thread effects',
     'settings.sidebar.desc': 'Highlight active working threads in the sidebar with animated glow.',
     'settings.sidebar.optionsAria': 'Sidebar thread effect options',

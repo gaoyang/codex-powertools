@@ -17,6 +17,7 @@
 **Codex Powertools** uses only the Node.js standard library (zero third-party dependencies) and mounts lightly into the Codex desktop app over local loopback CDP (`127.0.0.1`) without uploading any data:
 
 - **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
+- **Group active threads** shows shortcuts below Powertools for loaded sidebar threads that are unread, working or waiting for input or approval. A badge shows the requested action. Completed threads stay in the group with a dot until read. This is on by default and can be disabled in Settings.
 - **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
 - **Pixel Tide**: An optional composer effect with cursor-following pixels that flow into the send button. Preview composer effects interactively in Appearance Settings.
 - **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.

@@ -55,6 +55,17 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     #codex-powertools-entry[data-menu-row][aria-current="page"]{background:var(--color-token-list-hover-background,rgba(128,128,128,.12));font-weight:500}
     #codex-powertools-entry:not([data-menu-row])[aria-current="page"]{background:rgba(92,149,255,.16);color:#79aaff!important}
     #codex-powertools-entry .entry-icon{position:relative;display:inline-flex}
+    #cpt-active-threads{margin-block-start:calc(var(--height-token-row,30px) / 2);width:100%;min-width:0;max-height:30vh;overflow:auto;overscroll-behavior:contain;-webkit-app-region:no-drag}
+    #cpt-active-threads button{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--height-token-row,30px);padding:0 8px;border-radius:8px;text-align:start}
+    #cpt-active-threads button:is(:hover,:focus-visible,[aria-current="page"]){background:var(--color-token-list-hover-background,rgba(128,128,128,.12))}
+    #cpt-active-threads .cpt-thread-title{display:flex;flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+    #cpt-active-threads .cpt-thread-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    #cpt-active-threads .cpt-thread-badge:not([hidden]){flex:none;max-width:36%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;padding:1px 6px;font-size:.82em;color:var(--color-text-accent,#4285f4);background:color-mix(in srgb,currentColor 12%,transparent)}
+    #cpt-active-threads .cpt-thread-badge[data-unread]:not([hidden]){width:7px;height:7px;padding:0;font-size:0;background:var(--color-unread,var(--color-text-info,#4285f4))}
+    #cpt-active-threads .cpt-thread-badge:not([hidden],[data-unread])+.cpt-thread-project{max-width:28%}
+    #cpt-active-threads .cpt-thread-project:not([hidden]){display:flex;max-width:42%;font-size:.85em;white-space:nowrap}
+    #cpt-active-threads .cpt-thread-project>span:first-child{overflow:hidden;text-overflow:ellipsis}
+    #cpt-active-threads .cpt-thread-project>span:last-child{flex:none}
     #codex-powertools-menu-row{position:relative;min-width:0;width:100%}
     #codex-powertools-entry[data-menu-row][data-update-ready]{padding-inline-end:56px}
     #codex-powertools-new{
@@ -743,7 +754,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const mergedReport = () => withLiveQuota(report);
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view, mergedReport(), i18n);
-  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy });
+  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
   const overviewReport = () => withLiveQuota(usage === 'current' ? currentReport : report);
@@ -896,8 +907,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     i18n.sync();
     liveQuota.sync();
     syncRing();
-    appearance.sync();
     mountEntry({ rail, sidebar, entry, entryIcon, row, label, menuRow, hideTip });
+    appearance.sync();
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(mount); }
   appearance.attach();
@@ -909,7 +920,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-description','aria-describedby','aria-controls','data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','contenteditable','class'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-description','aria-describedby','aria-controls','data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','aria-hidden','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-action-sidebar-project-label','data-app-action-sidebar-project-id','data-app-action-sidebar-project-list-id','data-app-action-sidebar-thread-title','data-app-action-sidebar-thread-id','data-app-action-sidebar-thread-host-id','data-app-action-sidebar-thread-row','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','contenteditable','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const ringTimer = setInterval(syncRing, 15000);

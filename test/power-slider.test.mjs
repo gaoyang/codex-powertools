@@ -72,6 +72,19 @@ function createMockEnv() {
         this.children.unshift(node);
       }
     }
+    get nextElementSibling() {
+      const siblings = this.parentNode?.children;
+      return siblings?.[siblings.indexOf(this) + 1] ?? null;
+    }
+    insertBefore(node, before) {
+      node.remove();
+      node.parentNode = this;
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
+    }
+    replaceChildren(...nodes) {
+      for (const child of [...this.children]) child.remove();
+      this.append(...nodes);
+    }
     after(...nodes) {
       if (!this.parentNode) return;
       const idx = this.parentNode.children.indexOf(this);
@@ -115,6 +128,9 @@ function createMockEnv() {
       if (sel === '[data-model-picker-power-slider] [class^="ThumbScale-"]') {
         return this.className.startsWith('ThumbScale-')
           && Boolean(this.closest('[data-model-picker-power-slider]'));
+      }
+      if (sel.includes('.rounded-full') && sel.endsWith(' > span.truncate')) {
+        return this.className === 'truncate' && this.parentNode.className.includes('rounded-full');
       }
       if (sel.startsWith('#')) return this.getAttribute('id') === sel.slice(1);
       if (sel.startsWith('.')) return this.className.split(/\s+/).includes(sel.slice(1));
@@ -977,4 +993,127 @@ test('settings power-slider sample runs inside shadow view, follows visibility, 
       else Object.defineProperty(globalThis, k, desc);
     }
   }
+});
+
+test('active thread shortcuts follow native rows and persist independently of sidebar effects', t => {
+  const { doc, view } = composerEnv(t);
+  let stored = '{"sidebar":true,"powerSlider":false}';
+  localStorage.getItem = () => stored;
+  localStorage.setItem = (_, value) => { stored = value; };
+  const toggle = doc.createElement('input');
+  toggle.setAttribute('id', 'active-threads');
+  view.append(toggle);
+  const menu = doc.createElement('div');
+  doc.body.append(menu);
+  function thread(id) {
+    const row = doc.createElement('div');
+    row.setAttribute('data-app-action-sidebar-thread-row', '');
+    row.setAttribute('data-app-action-sidebar-thread-id', id);
+    row.setAttribute('data-app-action-sidebar-thread-title', 'Same title');
+    const spinner = doc.createElement('span');
+    spinner.setAttribute('role', 'status');
+    spinner.setAttribute('aria-label', 'Working');
+    row.append(spinner);
+    doc.body.append(row);
+    return row;
+  }
+  const first = thread('a');
+  const native = doc.createElement('span');
+  native.setAttribute('data-thread-title', '');
+  native.setAttribute('id', 'original');
+  native.cloneNode = () => {
+    const copy = doc.createElement('span');
+    copy.setAttribute('id', 'original');
+    copy.setAttribute('data-thread-title', '');
+    return copy;
+  };
+  first.append(native);
+  const duplicate = thread('a');
+  const second = thread('b');
+  const project = doc.createElement('div');
+  project.setAttribute('data-app-action-sidebar-project-id', 'p1');
+  project.setAttribute('data-app-action-sidebar-project-label', 'codex-powertools');
+  const list = doc.createElement('div');
+  list.setAttribute('data-app-action-sidebar-project-list-id', 'p1');
+  list.append(duplicate);
+  doc.body.append(project, list);
+  second.setAttribute('data-app-action-sidebar-project-label', '另一个项目');
+  const pill = doc.createElement('span');
+  pill.className = 'inline-flex overflow-hidden rounded-full py-0.5';
+  const label = doc.createElement('span');
+  label.className = 'truncate';
+  label.textContent = '需要审批';
+  pill.append(label);
+  second.replaceChildren(pill);
+  const unread = thread('unread');
+  const existingDot = doc.createElement('span');
+  existingDot.className = 'bg-unread';
+  unread.replaceChildren(existingDot);
+  const idle = thread('c');
+  idle.children[0].setAttribute('role', 'img');
+  const install = () => installAppearance(view, '', {}, null, null, null, '', null, {}, menu);
+  let app = install();
+  app.attach();
+  app.sync();
+  assert.equal(toggle.checked, true);
+  const group = menu.nextElementSibling;
+  assert.equal(group.children.length, 3);
+  const [working, waiting, existing] = group.children;
+  assert.ok(existing.children[1].hasAttribute('data-unread'));
+  assert.equal(existing.children.some(child => child.dataset.cptBeam), false);
+  const copy = working.querySelector('[data-thread-title]');
+  assert.ok(copy && copy !== native);
+  assert.equal(copy.getAttribute('id'), null);
+  assert.equal(native.getAttribute('id'), 'original');
+  const projectName = button => button.children[2].children.map(part => part.textContent).join('');
+  assert.equal(projectName(working), 'codex-powertools');
+  assert.equal(projectName(waiting), '另一个项目');
+  assert.equal(working.children[3].dataset.cptBeam, 'sidebar');
+  assert.equal(waiting.children[1].textContent, '需要审批');
+  assert.equal(waiting.children.length, 3);
+  const dot = doc.createElement('span');
+  dot.className = 'bg-unread';
+  duplicate.append(dot);
+  app.sync();
+  assert.equal(working.children.length, 3);
+  assert.ok(working.children[1].hasAttribute('data-unread'));
+  assert.equal(first.children.some(child => child.dataset.cptBeam), false);
+  dot.remove();
+  project.setAttribute('data-app-action-sidebar-project-label', 'renamed');
+  first.remove();
+  label.textContent = 'Needs input';
+  app.sync();
+  assert.equal(group.children[1], working);
+  assert.equal(waiting.children[1].textContent, 'Needs input');
+  assert.equal(working.children[3].dataset.cptBeam, 'sidebar');
+  assert.equal(projectName(working), 'renamed');
+  assert.equal(projectName(waiting), '另一个项目');
+  let clicked = false;
+  duplicate.click = () => { clicked = true; };
+  working.onclick();
+  assert.ok(clicked);
+  toggle.onchange({ target: { checked: false } });
+  assert.equal(group.isConnected, false);
+  assert.equal(JSON.parse(stored).activeThreads, false);
+  app.dispose();
+  app = install();
+  app.attach();
+  app.sync();
+  assert.equal(toggle.checked, false);
+  assert.equal(menu.nextElementSibling, second);
+  toggle.onchange({ target: { checked: true } });
+  assert.equal(menu.nextElementSibling.children.length, 3);
+  assert.ok(menu.nextElementSibling.children[2].children[1].hasAttribute('data-unread'));
+  existingDot.remove();
+  app.sync();
+  assert.equal(menu.nextElementSibling.children.length, 2);
+  duplicate.replaceChildren(dot);
+  pill.remove();
+  app.sync();
+  assert.equal(menu.nextElementSibling.children.length, 1);
+  assert.ok(menu.nextElementSibling.children[0].children[1].hasAttribute('data-unread'));
+  dot.remove();
+  app.sync();
+  assert.equal(menu.nextElementSibling, second);
+  app.dispose();
 });

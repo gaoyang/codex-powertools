@@ -1,10 +1,10 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
   const firstEffect = effects.keys().next().value;
-  const defaults = { composer:true, composerEffectEnabled:false, composerEffect:firstEffect, buddySize:100, sidebar:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
+  const defaults = { composer:true, composerEffectEnabled:false, composerEffect:firstEffect, buddySize:100, sidebar:true, activeThreads:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
@@ -35,6 +35,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (Number.isInteger(size) && size >= 50 && size <= 150 && size % 5 === 0) settings.buddySize = size;
     settings.composerEffectEnabled = typeof value?.composerEffectEnabled === 'boolean'
       ? value.composerEffectEnabled : effects.has(effect);
+    if (typeof value?.activeThreads === 'boolean') settings.activeThreads = value.activeThreads;
     if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
   }
   load();
@@ -377,14 +378,156 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       });
     }
   }
+  const threadToggle = view.querySelector('#active-threads');
+  if (threadToggle) threadToggle.onchange = e => save('activeThreads', e.target.checked);
+  const group = document.createElement('div');
+  group.id = 'cpt-active-threads';
+  group.setAttribute('role', 'group');
+  const shortcuts = new Map();
+
+  const threadKey = row => {
+    const id = row.getAttribute('data-app-action-sidebar-thread-id');
+    return id ? JSON.stringify([row.getAttribute('data-app-action-sidebar-thread-host-id'), id]) : row;
+  };
+
+  function threadProjects(rows) {
+    const labels = new Map();
+    for (const header of document.querySelectorAll('[data-app-action-sidebar-project-label]')) {
+      const id = header.getAttribute('data-app-action-sidebar-project-id');
+      if (id) labels.set(id, header.getAttribute('data-app-action-sidebar-project-label'));
+    }
+    // A pinned copy may be outside its project. Resolve the name from either copy.
+    const projects = new Map();
+    for (const row of rows) {
+      const list = row.closest('[data-app-action-sidebar-project-list-id]');
+      const container = row.closest('[data-sidebar-project-container-id]');
+      const name = labels.get(list?.getAttribute('data-app-action-sidebar-project-list-id'))
+        || container?.querySelector('[data-app-action-sidebar-project-label]')?.getAttribute('data-app-action-sidebar-project-label')
+        || row.closest('[data-app-action-sidebar-project-label]')?.getAttribute('data-app-action-sidebar-project-label');
+      if (name) projects.set(threadKey(row), name);
+    }
+    return projects;
+  }
+
+  function syncThreadTitle(item, source, title) {
+    // Copy just the native title, leaving React's row, controls and IDs in place.
+    const markup = source?.innerHTML;
+    if (item.source === source && item.markup === markup && item.title === title && item.classes === source?.className) return;
+    const copy = source?.cloneNode(true) ?? document.createElement('span');
+    copy.removeAttribute('id');
+    for (const child of copy.querySelectorAll('[id]')) child.removeAttribute('id');
+    if (!source) copy.textContent = title;
+    item.name.replaceChildren(copy);
+    Object.assign(item, { source, markup, title, classes:source?.className });
+  }
+
+  function syncProject(item, name) {
+    if (item.project.title === name && item.project.hidden === !name) return;
+    item.project.title = name;
+    item.project.hidden = !name;
+    const chars = Array.from(name);
+    const tail = Math.min(5, Math.floor(chars.length / 2));
+    item.prefix.textContent = chars.slice(0, chars.length - tail).join('');
+    item.suffix.textContent = chars.slice(chars.length - tail).join('');
+  }
+
+  // A pinned copy and its project row can update in different frames. Prefer
+  // the actionable or unread indicator over a lingering working spinner.
+  function threadStates(rows) {
+    const states = new Map();
+    const pill = ':is(span,button).rounded-full.overflow-hidden[class~="py-0.5"]:is(.inline-flex,.inline-grid) > span.truncate';
+    for (const row of rows) {
+      const id = threadKey(row);
+      const current = states.get(id);
+      if (current?.action) continue;
+      const action = row.querySelector(pill)?.textContent.trim();
+      if (action) states.set(id, { action });
+      else if (row.querySelector('.bg-unread')) states.set(id, { unread:true });
+      else if (!current) {
+        const spinner = row.querySelector('[role="status"][aria-label]');
+        if (spinner && !spinner.closest('[hidden]') && !spinner.closest('[aria-hidden="true"]')) {
+          states.set(id, { working:true });
+        }
+      }
+    }
+    return states;
+  }
+
+  function syncIndicator(badge, state) {
+    const label = state.action || (state.unread ? tr('activeThreads.unread', '未读') : '');
+    if (badge.hidden !== !label) badge.hidden = !label;
+    badge.toggleAttribute('data-unread', Boolean(state.unread));
+    if (badge.title !== label) badge.title = label;
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+
+  function syncThreads(rows, states) {
+    if (!settings.activeThreads || !menuRow?.isConnected) {
+      group.remove();
+      shortcuts.clear();
+      group.replaceChildren();
+      return;
+    }
+    let projects;
+    const seen = new Set();
+    for (const row of rows) {
+      const id = threadKey(row);
+      const state = states.get(id);
+      if (!state || seen.has(id)) continue;
+      projects ??= threadProjects(rows);
+      const attr = name => row.getAttribute('data-app-action-sidebar-thread-' + name);
+      const source = row.querySelector('[data-thread-title]') ?? row.querySelector('.text-fade-truncate');
+      const title = attr('title')?.trim() || source?.textContent.trim();
+      if (!title) continue;
+      let item = shortcuts.get(id);
+      if (!item) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'group text-base';
+        const span = () => document.createElement('span');
+        item = { button, name:span(), badge:span(), project:span(), prefix:span(), suffix:span() };
+        item.name.className = 'cpt-thread-title';
+        item.badge.className = 'cpt-thread-badge';
+        item.project.className = 'cpt-thread-project text-tertiary';
+        item.project.append(item.prefix, item.suffix);
+        button.append(item.name, item.badge, item.project);
+        button.onclick = () => item.row.click();
+        shortcuts.set(id, item);
+      }
+      item.row = row;
+      const { button } = item;
+      syncThreadTitle(item, source, title);
+      syncIndicator(item.badge, state);
+      syncProject(item, projects.get(id) ?? '');
+      if (button.title !== title) button.title = title;
+      if (attr('active') === 'true') button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+      const next = group.children[seen.size];
+      if (next !== button) group.insertBefore(button, next ?? null);
+      seen.add(id);
+    }
+    for (const [id, item] of shortcuts) {
+      if (seen.has(id)) continue;
+      item.button.remove();
+      shortcuts.delete(id);
+    }
+    if (!seen.size) group.remove();
+    else {
+      const label = tr('settings.activeThreads.title', '汇总活跃会话');
+      if (group.getAttribute('aria-label') !== label) group.setAttribute('aria-label', label);
+      if (menuRow.nextElementSibling !== group) menuRow.after(group);
+    }
+  }
+
   function sync() {
     if (!attached) return;
     const settingsVisible = view.host.isConnected && !view.querySelector('#settings').hidden;
     syncSliders(settingsVisible);
     const wanted = new Map();
     const rows = [...document.querySelectorAll(workingRow)];
-    // Codex uses role=status on the working spinner. Other row indicators use role=img or plain text.
-    const running = rows.filter(row => row.querySelector('[role="status"][aria-label]'));
+    const states = threadStates(rows);
+    const running = rows.filter(row => states.get(threadKey(row))?.working);
+    if (menuRow) syncThreads(rows, states);
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
     const effectButtons = new Map();
     const selectedEffect = settings.composerEffect;
@@ -415,6 +558,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     if (settings.sidebar) {
       for (const row of running) wanted.set(row,'sidebar');
+      for (const item of shortcuts.values()) {
+        if (running.includes(item.row)) wanted.set(item.button, 'sidebar');
+      }
       if (force.sidebar && !running.length && rows.length) wanted.set(rows.find(r => r.getAttribute('data-app-action-sidebar-thread-active') === 'true') || rows[0],'sidebar');
     }
     if (settingsVisible) {
@@ -507,6 +653,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         : tr('settings.composerEffect.previewHint', '移动鼠标试试，再悬停到发送按钮上。');
     }
     const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
+    if (threadToggle) threadToggle.checked = settings.activeThreads;
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
     refreshPowerSampleLabel();
@@ -696,6 +843,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     for (const [target, entry] of decorations) remove(target,entry);
     for (const cleanup of sliders.values()) cleanup();
     sliders.clear();
+    group.remove();
+    shortcuts.clear();
     rootStyle.remove();
     viewStyle.remove();
     probe.remove();
