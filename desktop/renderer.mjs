@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -687,6 +687,11 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       subscribe: () => () => {},
       dispose() {}
     };
+  const ring = installQuotaRing(i18n);
+  function syncRing() {
+    const live = liveQuota.samples.find(sample => sample.limitId === 'codex');
+    ring.sync(live ?? currentReport.quota);
+  }
   const cycleToggle = $('#quota-cycle');
   const cycleStatus = $('#cycle-status');
   let lastCycleResult = null;
@@ -804,6 +809,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     appearance.sync();
   }
   function applyLanguage() {
+    syncRing();
     host.lang = i18n.locale;
     i18n.applyDom(view);
     if (languageSelect) languageSelect.value = i18n.preference;
@@ -819,6 +825,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   $('#period').onchange = render;
   i18n.subscribe(applyLanguage);
   liveQuota.subscribe(() => {
+    syncRing();
     const merged = mergedReport();
     records.updateLimits?.(merged.limits);
     appearance.setQuota(merged.quota);
@@ -888,6 +895,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }
     i18n.sync();
     liveQuota.sync();
+    syncRing();
     appearance.sync();
     mountEntry({ rail, sidebar, entry, entryIcon, row, label, menuRow, hideTip });
   }
@@ -901,9 +909,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','contenteditable','class'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-description','aria-describedby','aria-controls','data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','contenteditable','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
+  const ringTimer = setInterval(syncRing, 15000);
   const api = {
     syncCycle, syncUpdates,
     syncLocale: next => i18n.setHostLocale(next),
@@ -923,6 +932,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       }
       liveQuota.sync(true);
       const merged = mergedReport();
+      syncRing();
       records.update(merged);
       appearance.setQuota(merged.quota);
       selectTab(tab);
@@ -935,6 +945,8 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       navObserver.disconnect();
       heatObserver.disconnect();
       i18n.dispose();
+      clearInterval(ringTimer);
+      ring.dispose();
       liveQuota.dispose();
       appearance.dispose();
       cancelAnimationFrame(frame);

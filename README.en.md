@@ -52,6 +52,8 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon on the left.
 
+The native usage ring at the bottom of the sidebar shows the lower of the 5-hour and weekly percentages remaining. Hover or click to see the reset countdown for each limit.
+
 <p align="center">
   <img src="docs/assets/entry.png" alt="Sidebar Entry" width="280" />
 </p>
