@@ -12,7 +12,7 @@ import { installSidebar, installUpdateControls, installUpdateToast, mountEntry }
 import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
 import { installAppearance } from './appearance.mjs';
-import { MESSAGES, installI18n, readCodexLocale } from './i18n.mjs';
+import { MESSAGES, installI18n, readCodexLocale, readCodexLanguageSetting } from './i18n.mjs';
 import { createCycleRunner } from './quota-cycle.mjs';
 import { installLiveQuota } from './live-quota.mjs';
 import { mountComposerBeam } from './composer-beam.mjs';
@@ -59,7 +59,15 @@ export async function createSidebarMounter(values = {}) {
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
-  const detectLocale = values.readCodexLocale ?? readCodexLocale;
+  async function detectLocale() {
+    const readHint = values.readCodexLocale ?? readCodexLocale;
+    const setting = values.readCodexLocale
+      ? { locale: await readHint(currentHome) }
+      : await readCodexLanguageSetting(currentHome);
+    if (setting.explicit) return setting;
+    // The main profile can only provide a hint for a separate preview window.
+    return setting.locale ?? (path.resolve(currentHome) !== path.resolve(home) ? await readHint(home) : null);
+  }
   const nowFn = values.now ?? (() => new Date());
   const cache = values.cache === false ? undefined : new Map();
   const currentCache = values.cache === false ? undefined : new Map();
@@ -94,8 +102,7 @@ export async function createSidebarMounter(values = {}) {
   }
   async function mountOnce(port = values.port) {
     await ensureReports();
-    const codexLocale = (await detectLocale(currentHome))
-      ?? (path.resolve(currentHome) !== path.resolve(home) ? await detectLocale(home) : null);
+    const codexLocale = await detectLocale();
     const key = `${report.generatedAt}|${currentReport.generatedAt}`;
     if (lastMountedKey === key) {
       const probe = await runPages(port, probeSidebar, {

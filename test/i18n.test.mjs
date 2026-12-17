@@ -230,6 +230,58 @@ test('createSidebarMounter forwards codexLocale on initial mount and lightweight
   assert.equal(syncedLocale, 'zh-CN');
 });
 
+test('Follow Codex tracks desktop locale changes on probes even with stale sidebar labels', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-desktop-language-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const config = path.join(home, 'config.toml');
+  await writeFile(path.join(home, '.codex-global-state.json'), '{"localeOverride":"en-US"}');
+  await writeFile(config, "[desktop] # UI\r\nlocaleOverride = 'zh-CN' # Chinese\r\n");
+  assert.equal(await readCodexLocale(home), 'zh-CN');
+
+  const sidebar = { querySelectorAll: () => [{ textContent: 'Settings' }] };
+  const win = {};
+  let i18n;
+  const events = [];
+  const mount = await createSidebarMounter({
+    home,
+    localHomes: async h => [h],
+    buildReport: async ({ now }) => ({ generatedAt: now.toISOString() }),
+    runOnPages: async (_port, fn, arg) => withGlobals({
+      window: win, document: { querySelector: () => sidebar },
+      localStorage: { getItem: () => 'en', setItem() {} }
+    }, () => {
+      if (fn === probeSidebar) return [probeSidebar(arg)];
+      i18n = installI18n(MESSAGES, arg.codexLocale);
+      i18n.subscribe(locale => events.push(locale));
+      win[Symbol.for('codex-powertools.sidebar')] = {
+        instance: arg.instance, generatedAt: arg.report.generatedAt,
+        currentGeneratedAt: arg.report.generatedAt, visible: () => true,
+        syncLocale: i18n.setHostLocale
+      };
+      assert.equal(i18n.locale, 'en');
+      i18n.setPreference('auto');
+      return [{ mounted: true }];
+    })
+  });
+  await mount();
+  assert.equal(i18n.locale, 'zh-CN');
+  await writeFile(config, '[desktop]\nlocaleOverride = "en-US"');
+  await mount();
+  assert.equal(i18n.locale, 'en');
+  await writeFile(config, '[desktop]\nlocaleOverride = "zh-Hans"');
+  await mount();
+  await mount();
+  assert.deepEqual(events, ['zh-CN', 'en', 'zh-CN']);
+  const choose = pref => withGlobals({ localStorage: { setItem() {} } }, () => i18n.setPreference(pref));
+  choose('zh-CN');
+  await writeFile(config, '[desktop]\n# localeOverride = "zh-CN"\n[other]\nlocaleOverride = "zh-CN"');
+  await mount();
+  assert.equal(i18n.locale, 'zh-CN');
+  choose('auto');
+  assert.equal(i18n.locale, 'en');
+  i18n.dispose();
+});
+
 test('appearance repaint updates palette labels, color stop aria-labels, and preview buttons when locale switches', () => {
   class MiniEl {
     constructor(tag) {

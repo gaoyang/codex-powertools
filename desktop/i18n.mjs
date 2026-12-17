@@ -517,12 +517,29 @@ export function extractCodexLocale(data) {
 }
 
 export async function readCodexLocale(codexHome) {
-  if (!codexHome) return null;
+  return (await readCodexLanguageSetting(codexHome)).locale;
+}
+
+// An explicit desktop setting takes precedence over guesses from sidebar labels.
+// Older Codex versions only expose a hint in global state.
+export async function readCodexLanguageSetting(codexHome) {
+  const fallback = { locale: null, explicit: false };
+  if (!codexHome) return fallback;
+  try {
+    const config = await readFile(path.join(codexHome, 'config.toml'), 'utf8');
+    let desktop = false;
+    for (const line of config.split(/\r?\n/)) {
+      if (/^\s*\[/.test(line)) desktop = /^\s*\[\s*desktop\s*\]\s*(?:#.*)?$/.test(line);
+      if (!desktop) continue;
+      const match = line.match(/^\s*localeOverride\s*=\s*(["'])([\w-]*)\1\s*(?:#.*)?$/);
+      if (match) return { locale: normalizeLocale(match[2]), explicit: true };
+    }
+  } catch {}
   try {
     const raw = await readFile(path.join(codexHome, '.codex-global-state.json'), 'utf8');
-    return extractCodexLocale(JSON.parse(raw));
+    return { locale: extractCodexLocale(JSON.parse(raw)), explicit: false };
   } catch {
-    return null;
+    return fallback;
   }
 }
 
@@ -574,10 +591,12 @@ export function installI18n(messages, initialHostLocale) {
   }
 
   let preference = loadPreference();
-  let hostLocale = normalize(initialHostLocale);
+  let hostLocale = normalize(initialHostLocale?.locale ?? initialHostLocale);
+  let explicit = initialHostLocale?.explicit === true;
 
   function resolveLocale() {
     if (preference !== 'auto') return preference;
+    if (explicit && hostLocale) return hostLocale;
     const uiLocale = detectUiLocale();
     if (uiLocale) return uiLocale;
     if (hostLocale) return hostLocale;
@@ -605,8 +624,8 @@ export function installI18n(messages, initialHostLocale) {
   }
 
   function setHostLocale(nextRaw) {
-    const nextHost = normalize(nextRaw);
-    if (nextHost === hostLocale) return false;
+    const nextHost = normalize(nextRaw?.locale ?? nextRaw);
+    explicit = nextRaw?.explicit === true;
     hostLocale = nextHost;
     return sync();
   }
