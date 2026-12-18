@@ -23,7 +23,7 @@
 - **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.
 - **Power Slider Particle Effects**: Gradient halo and particle animations on the model picker slider that respond to reasoning effort tiers and fast mode.
 - **Software updates**: Powertools checks for updates when Codex starts and shows a notification in the upper-right corner when a release is available. Hover over **New** next to Powertools in the sidebar to see the version, then click to update. You’ll be asked to confirm if Codex needs to restart.
-- **Bilingual UI**: Supports English and Simplified Chinese, following the Codex interface language by default.
+- **Bilingual UI**: Supports English and Simplified Chinese, and follows language changes in Codex immediately in Auto mode.
 
 Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools).
 
@@ -88,10 +88,10 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 
 ### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
 
-Clone the repository at the latest stable release tag (currently `v0.5.1`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.6.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
 
 ```sh
-git clone --branch v0.5.1 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.6.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
