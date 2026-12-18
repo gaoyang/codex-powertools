@@ -442,30 +442,45 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     item.suffix.textContent = chars.slice(chars.length - tail).join('');
   }
 
-  // A pinned copy and its project row can update in different frames. Prefer
-  // the actionable or unread indicator over a lingering working spinner.
+  function threadIndicator(row, selector, { decorative = false } = {}) {
+    // Native rows swap indicators for action buttons on hover or focus.
+    // A CSS-only visibility change does not change the conversation's state.
+    return [...row.querySelectorAll(selector)].find(indicator =>
+      indicator.closest(workingRow) === row &&
+      !indicator.closest('[hidden]') &&
+      (decorative || !indicator.closest('[aria-hidden="true"]'))
+    );
+  }
+
   function threadStates(rows) {
-    const states = new Map();
+    const candidates = new Map();
     const pill = ':is(span,button).rounded-full.overflow-hidden[class~="py-0.5"]:is(.inline-flex,.inline-grid) > span.truncate';
     for (const row of rows) {
       const id = threadKey(row);
-      const current = states.get(id);
-      if (current?.action) continue;
-      const label = row.querySelector(pill);
+      const current = candidates.get(id);
+      const active = row.getAttribute('data-app-action-sidebar-thread-active') === 'true';
+      const visible = row.checkVisibility({ visibilityProperty:true });
+      // The open conversation can be up to date while another copy still has
+      // its old badge. Its row takes precedence even when it has no indicator.
+      const priority = visible ? (active ? 2 : 1) : 0;
+      if (current && current.priority > priority) continue;
+
+      const label = threadIndicator(row, pill);
       const action = label?.textContent.trim();
+      let state;
       if (action) {
         const approval = Boolean(label.closest('.text-chart-green'));
-        states.set(id, { action, approval });
+        state = { action, approval };
+      } else if (threadIndicator(row, '.bg-unread', { decorative:true })) {
+        state = { unread:true };
+      } else if (threadIndicator(row, '[role="status"][aria-label]')) {
+        state = { working:true };
       }
-      else if (row.querySelector('.bg-unread')) states.set(id, { unread:true });
-      else if (!current) {
-        const spinner = row.querySelector('[role="status"][aria-label]');
-        if (spinner && !spinner.closest('[hidden]') && !spinner.closest('[aria-hidden="true"]')) {
-          states.set(id, { working:true });
-        }
-      }
+      const statusPriority = state?.action ? 3 : state?.unread ? 2 : state?.working ? 1 : 0;
+      if (current?.priority === priority && current.statusPriority >= statusPriority) continue;
+      candidates.set(id, { priority, statusPriority, state, row });
     }
-    return states;
+    return candidates;
   }
 
   function syncIndicator(badge, state) {
@@ -489,11 +504,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const seen = new Set();
     for (const row of rows) {
       const id = threadKey(row);
-      const state = states.get(id);
+      const candidate = states.get(id);
+      const state = candidate?.state;
       if (!state || seen.has(id)) continue;
+      const sourceRow = candidate.priority === 2 ? candidate.row : row;
       projects ??= threadProjects(rows);
-      const attr = name => row.getAttribute('data-app-action-sidebar-thread-' + name);
-      const source = row.querySelector('[data-thread-title]') ?? row.querySelector('.text-fade-truncate');
+      const attr = name => sourceRow.getAttribute('data-app-action-sidebar-thread-' + name);
+      const source = sourceRow.querySelector('[data-thread-title]') ?? sourceRow.querySelector('.text-fade-truncate');
       const title = attr('title')?.trim() || source?.textContent.trim();
       if (!title) continue;
       let item = shortcuts.get(id);
@@ -512,7 +529,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         titleObserver?.observe(item.name);
         shortcuts.set(id, item);
       }
-      item.row = row;
+      item.row = sourceRow;
       const { button } = item;
       syncThreadTitle(item, source, title);
       syncIndicator(item.badge, state);
@@ -546,7 +563,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const wanted = new Map();
     const rows = [...document.querySelectorAll(workingRow)];
     const states = threadStates(rows);
-    const running = rows.filter(row => states.get(threadKey(row))?.working);
+    const running = rows.filter(row => states.get(threadKey(row))?.state?.working);
     if (menuRow) syncThreads(rows, states);
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
     const effectButtons = new Map();

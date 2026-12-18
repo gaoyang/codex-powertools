@@ -895,17 +895,19 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     entry.focus();
   });
   let frame = 0;
-  let observedNav = null;
+  let observedRail = null;
+  let observedSidebar = null;
   const navObserver = new MutationObserver(schedule);
   function mount() {
     frame = 0;
     const rail = document.querySelector('[data-app-navigation-rail]');
     const sidebar = document.querySelector('#app-shell-sidebar');
-    const nav = rail ?? sidebar;
-    if (nav !== observedNav) {
+    if (rail !== observedRail || sidebar !== observedSidebar) {
       navObserver.disconnect();
-      observedNav = nav;
-      if (nav) navObserver.observe(nav, { subtree: true, characterData: true });
+      observedRail = rail;
+      observedSidebar = sidebar;
+      if (rail) navObserver.observe(rail, { subtree: true, characterData: true });
+      if (sidebar) navObserver.observe(sidebar, { subtree: true, characterData: true });
     }
     i18n.sync();
     liveQuota.sync();
