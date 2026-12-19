@@ -78,7 +78,7 @@ export function installAgyMentions(i18n) {
   function render() {
     const query = current.query.toLowerCase();
     rows = items.filter(row => [row.project, row.title, row.folder, row.id]
-      .some(value => value.toLowerCase().includes(query)));
+      .some(value => String(value ?? '').toLowerCase().includes(query)));
     list.replaceChildren();
     rows.forEach(row => {
       const button = document.createElement('button');
@@ -90,7 +90,8 @@ export function installAgyMentions(i18n) {
       title.textContent = row.title || row.id;
       const detail = document.createElement('span');
       detail.className = 'text-tertiary truncate text-xs';
-      detail.textContent = (row.project || label('无项目', 'No project')) + ' · ' + row.modified.slice(0, 10);
+      detail.textContent = [row.project || label('无项目', 'No project'), String(row.modified ?? '').slice(0, 10)]
+        .filter(Boolean).join(' · ');
       button.append(title, detail);
       button.onmousedown = event => event.preventDefault();
       button.onclick = () => choose(row);
@@ -100,9 +101,10 @@ export function installAgyMentions(i18n) {
     highlight(list.firstElementChild);
   }
   function request(id) {
-    waiting = { id, token: crypto.randomUUID() };
+    const token = crypto.randomUUID();
+    waiting = { id, token };
     clearTimeout(timer);
-    timer = setTimeout(() => receive({ token: waiting.token, error: true }), 8000);
+    timer = setTimeout(() => receive({ token, error: true }), 8000);
     status(label('正在读取…', 'Loading…'));
     if (pending) {
       const resolve = pending;

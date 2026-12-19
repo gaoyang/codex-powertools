@@ -54,12 +54,17 @@ function excerpt(db, id) {
   ).filter(turn => turn.text);
   let remaining = 6000;
   const lines = [];
-  const lastUser = turns.findLast(turn => turn.role === 'user');
+  // Short follow-ups like “commit” need the preceding requests for context.
+  // Reserve at most 4,000 characters, leaving room for the latest agent update.
+  const requests = turns.filter(turn => turn.role === 'user').slice(-3).reverse();
+  const reserved = new Map(requests.map((turn, i) => [turn, Math.min(turn.text.length, i ? 1000 : 2000)]));
+  let reserve = [...reserved.values()].reduce((sum, size) => sum + size, 0);
   for (const turn of turns.reverse()) {
     const { role, text } = turn;
-    // Keep room for the latest request even after a long run of agent updates.
-    const reserve = lastUser && turn.step > lastUser.step ? Math.min(2000, lastUser.text.length) : 0;
-    if (reserve && (lines.length >= 9 || remaining <= reserve)) continue;
+    if (reserved.has(turn)) {
+      reserve -= reserved.get(turn);
+      reserved.delete(turn);
+    } else if (lines.length + reserved.size >= 10 || remaining <= reserve) continue;
     const size = Math.min(remaining - reserve, 2000);
     lines.unshift(role + ': ' + (text.length > size ? '…' + text.slice(-size) : text));
     remaining -= Math.min(size, text.length);

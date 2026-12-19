@@ -135,7 +135,7 @@ npm run desktop:preview -- --offline
 - 新版逐次记录按所属会话和响应 ID 去重。旧格式使用累计值的正向增量。旧分支的累计快照可能继承父会话，工具跳过这些快照并提示，所以部分旧分支的实际用量可能更高。
 - 输入缓存命中率等于缓存输入 Tokens 除以输入 Tokens。搜索和日期范围按本机记录计算，统计无法覆盖其他设备或已删除的会话。
 - 额度按日志中的限额 ID 展示最近一次带窗口数据的快照，可能已经跨过重置时间。日志不足时以空状态呈现。
-- `@agy-` 只读查询本机 `~/.gemini/antigravity/conversation_summaries.db`（需要支持 `node:sqlite` 的 Node.js）。列表只加载元数据。选中后，Powertools 将最近最多 10 条消息的节选（合计约 6000 字符以内，缺少正文时使用预览）保存到 `$CODEX_HOME/agy-references/`，默认位于 `~/.codex/agy-references/`。Codex 收到的是本地 Markdown 文件引用，需能访问该路径。引用不会切换工作区或自动更新。删除草稿中的引用不会删除快照，清理文件后旧引用会失效。
+- `@agy-` 只读查询本机 `~/.gemini/antigravity/conversation_summaries.db`（需要支持 `node:sqlite` 的 Node.js）。列表只加载元数据。选中后，Powertools 优先保留最近 3 条用户请求，将最多 10 条近期消息的节选（合计约 6000 字符以内，缺少正文时使用预览）保存到 `$CODEX_HOME/agy-references/`，默认位于 `~/.codex/agy-references/`。Codex 收到的是本地 Markdown 文件引用，需能访问该路径。引用不会切换工作区或自动更新。删除草稿中的引用不会删除快照，清理文件后旧引用会失效。
 
 ## 开发与调试
 

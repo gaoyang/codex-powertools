@@ -46,7 +46,7 @@ test('Antigravity reads metadata first, then merges only the chosen thread by st
     db.prepare('INSERT INTO conversations_fts VALUES (?,2,?,?,?,?,?,?,?)')
       .run('a', '', '', '', '', 'x'.repeat(10000), null, '[[10,0],[11,2500],[12,5000],[13,7500]]');
     const { text } = await readAntigravity('a', file);
-    assert.ok(text.includes('user: 继续'));
+    assert.match(text, /^user: 开始[\s\S]*user: 继续[\s\S]*agent: …x+$/);
     assert.ok(text.length < 6200);
     assert.deepEqual(await antigravityReference('child', dir, file), { error: true });
     const ref = await antigravityReference('a', dir, file);
@@ -59,6 +59,12 @@ test('Antigravity reads metadata first, then merges only the chosen thread by st
     await writeFile(ref.path, 'edited');
     assert.deepEqual(await antigravityReference('a', dir, file), { error: true });
     assert.equal(await readFile(ref.path, 'utf8'), 'edited');
+    const updates = Array.from({ length: 15 }, (_, i) => 'update ' + String(i).padStart(2, '0'));
+    db.prepare('INSERT INTO conversations_fts VALUES (?,3,?,?,?,?,?,?,?)')
+      .run('a', '', '', '', '提交', updates.join('\n'), '[[29,0]]', JSON.stringify(updates.map((_, i) => [14+i, i*10])));
+    const next = await readAntigravity('a', file);
+    assert.equal(next.text.split('\n').length, 10);
+    assert.match(next.text, /^user: 开始\nuser: 继续\nagent: update 08[\s\S]*agent: update 14\nuser: 提交$/);
     db.exec('DROP TABLE conversations_fts');
     assert.deepEqual(await readAntigravity('b', file), { text: 'fallback', preview: true });
   } finally { db.close(); }
@@ -160,12 +166,15 @@ test('native mention menu inserts a file through Codex, preserves other entries 
       return menu;
     }
   };
-  const install = new Function('window', 'document', 'MutationObserver',
-    'return (' + installAgyMentions.toString() + ')')(window, document, class { observe() {} disconnect() {} });
+  const timers = [];
+  const install = new Function('window', 'document', 'MutationObserver', 'setTimeout', 'clearTimeout',
+    'return (' + installAgyMentions.toString() + ')')(
+      window, document, class { observe() {} disconnect() {} }, fn => timers.push(fn), () => {}
+    );
   const agy = install({ locale: 'zh-CN' });
   const items = [
-    { id: 'c1', title: 'Other task', project: 'misc', folder: '/tmp/misc', modified: '2026-12-19' },
-    { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: '2026-12-20' }
+    { id: 'c1', title: 'Other task', project: null, folder: null, modified: '2026-12-19' },
+    { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: null }
   ];
   assert.equal(listeners.size, 0);
   agy.setEnabled(true);
@@ -178,11 +187,14 @@ test('native mention menu inserts a file through Codex, preserves other entries 
     assert.equal(menu.children.length, 2);
     assert.equal(menu.firstElementChild.attrs.get('data-mention-section-id'), 'antigravity');
     assert.equal(menu.querySelectorAll().length, 2);
+    assert.equal(menu.querySelectorAll()[0].children[1].textContent, 'demo-app');
     let prevented = false;
     listeners.get('keydown')({ key: 'Tab', preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
     assert.ok(prevented);
     const chosen = await detail;
     assert.equal(chosen.id, 'c2');
+    // An already queued list timeout must not cancel the newer file request.
+    timers.at(-2)();
     if (stale) {
       agy.setEnabled(false);
       assert.equal(listeners.size, 0);
