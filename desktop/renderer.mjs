@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -930,6 +930,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   mount();
   const ringTimer = setInterval(syncRing, 15000);
   const api = {
+    agy: payload.agyAvailable && typeof installAgyMentions === 'function' ? installAgyMentions(i18n) : null,
     syncCycle, syncUpdates,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
@@ -957,6 +958,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     state: () => ({ tab, usage, period:$('#period').value, customRange,
       scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
+      api.agy?.dispose();
       observer.disconnect();
       navObserver.disconnect();
       heatObserver.disconnect();

@@ -18,6 +18,7 @@
 
 - **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
 - **Group active threads** shows shortcuts below Powertools for loaded sidebar threads that are unread, working or waiting for input or approval. A badge shows the requested action. Completed threads stay in the group with a dot until read. This is on by default and can be disabled in Settings.
+- **Reference Antigravity Conversations**: Type `@agy-` in the Codex composer to search local Antigravity projects and conversation titles. Use the arrow keys and press `Enter` or `Tab` to insert an excerpt of recent messages into your draft (replacing only the `@agy-` trigger while preserving undo), or press `Esc` to cancel. Only the selected conversation’s messages are read locally on demand so you can review the draft before sending.
 - **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
 - **Pixel Tide**: An optional composer effect with cursor-following pixels that flow into the send button. Preview composer effects interactively in Appearance Settings.
 - **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.
@@ -135,6 +136,7 @@ Offline preview runs a local mock server that returns fixed test replies. You ca
 - Modern per-turn records are deduplicated by session and response ID. Legacy logs use positive cumulative deltas; legacy branch snapshots that inherit parent totals are skipped with a notice, so actual usage for some older branches may be higher.
 - Input cache hit rate equals cached input tokens divided by total input tokens. Search and date filters reflect local logs only and cannot cover other devices or deleted sessions.
 - Quota displays the latest sampled window per rate-limit ID from local logs (which may already have passed its reset time), or an empty state when no samples exist.
+- `@agy-` mentions read `~/.gemini/antigravity/conversation_summaries.db` in read-only mode (requires Node.js 22.5+ with `node:sqlite`) without creating or modifying the file. The picker loads conversation metadata first and reads the recent message excerpt only for the chosen thread.
 
 ## Development & Preview
 
@@ -170,7 +172,7 @@ Total local usage aggregates daily Codex logs together with still-present tempor
 npm test
 ```
 
-Tests run against fixture data in temporary directories covering per-turn and cumulative usage, branch/archive deduplication, malformed log lines, local date boundaries, search scope, cache hot-reloading, lightweight CDP liveness probing, multi-port fallback, stable Node path resolution, and daemon / LaunchAgent configuration generation.
+Tests run against fixture data in temporary directories covering per-turn and cumulative usage, branch/archive deduplication, malformed log lines, local date boundaries, search scope, cache hot-reloading, lightweight CDP liveness probing, multi-port fallback, stable Node path resolution, Antigravity index lookup and `@agy-` mention bridging, and daemon / LaunchAgent configuration generation.
 
 ## License
 

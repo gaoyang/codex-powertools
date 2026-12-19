@@ -161,7 +161,7 @@ export async function resolveCodexEndpoint(port, {
   throw lastError;
 }
 
-export async function runOnCodexPages(port, pageFunction, argument, rendererHelpers = []) {
+export async function runOnCodexPages(port, pageFunction, argument, rendererHelpers = [], listen) {
   const { host, targets } = await resolveCodexEndpoint(port);
   const results = [];
   for (const target of targets) {
@@ -170,6 +170,48 @@ export async function runOnCodexPages(port, pageFunction, argument, rendererHelp
     const args = [JSON.stringify(argument), ...rendererHelpers.map(fn => fn.toString())];
     const expression = '(' + pageFunction.toString() + ')(' + args.join(',') + ')';
     results.push(await updatePage(url.href, expression));
+    listen?.(url.href);
   }
   return results;
+}
+
+// Keep one pending renderer promise per page so typing never waits for the
+// five-second dashboard refresh. A navigation or unmount ends the request loop.
+export function createPageListener(exchange, respond, Socket = WebSocket) {
+  const sockets = new Map();
+  let closed = false;
+  const listen = url => {
+    if (closed || sockets.has(url)) return;
+    const socket = new Socket(url);
+    sockets.set(url, socket);
+    let sequence = 0;
+    function next(response) {
+      if (closed || socket.readyState !== Socket.OPEN) return;
+      socket.send(JSON.stringify({
+        id: ++sequence, method: 'Runtime.evaluate',
+        params: { expression: '(' + exchange.toString() + ')(' + JSON.stringify(response) + ')',
+          awaitPromise: true, returnByValue: true }
+      }));
+    }
+    socket.onopen = () => { if (closed) socket.close(); else next(null); };
+    socket.onclose = () => sockets.delete(url);
+    socket.onerror = () => socket.close();
+    socket.onmessage = async ({ data }) => {
+      try {
+        const reply = JSON.parse(data);
+        if (reply.id !== sequence) return;
+        const request = reply.result?.result?.value;
+        if (!request || closed) return socket.close();
+        next(await respond(request));
+      } catch { socket.close(); }
+    };
+  };
+  listen.close = () => {
+    closed = true;
+    for (const socket of sockets.values()) {
+      try { socket.close(); } catch {}
+    }
+    sockets.clear();
+  };
+  return listen;
 }

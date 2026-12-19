@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
 import { readBuildInfo } from './release-format.mjs';
-import { runOnCodexPages } from './cdp.mjs';
+import { readAntigravity } from './antigravity.mjs';
+import { installAgyMentions } from './agy-mentions.mjs';
+import { createPageListener, runOnCodexPages } from './cdp.mjs';
 import { installSidebar, installUpdateControls, installUpdateToast, mountEntry } from './renderer.mjs';
 import { installRecords } from './requests-quota.mjs';
 import { customPeriod } from './custom-period.mjs';
@@ -56,7 +58,10 @@ export async function createSidebarMounter(values = {}) {
     values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, mountEntry];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry];
+  const listen = values.watch ? createPageListener(function exchange(reply) {
+    return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
+  }, async ({ token, id }) => ({ token, ...await readAntigravity(id) })) : undefined;
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
@@ -113,7 +118,7 @@ export async function createSidebarMounter(values = {}) {
         cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
         codexLocale
-      });
+      }, [], listen);
       for (const result of probe) {
         if (result.action) void values.updates?.action(result.action.command, result.action.target);
       }
@@ -130,11 +135,12 @@ export async function createSidebarMounter(values = {}) {
       ...(currentReport !== report ? { currentReport } : {}),
       updates: values.updates?.snapshot(),
       build: buildInfo,
+      agyAvailable: Boolean(listen),
       cycleAvailable: Boolean(cycles),
       cycleResult: cycles?.result,
       offline: values.offline
     };
-    const results = await runPages(port, installSidebar, payload, helpers);
+    const results = await runPages(port, installSidebar, payload, helpers, listen);
     for (const result of results) {
       if (result.action) void values.updates?.action(result.action.command, result.action.target);
     }
@@ -143,6 +149,7 @@ export async function createSidebarMounter(values = {}) {
     return results;
   }
   mountOnce.warmup = () => ensureReports().catch(() => {});
+  mountOnce.close = () => listen?.close();
   return mountOnce;
 }
 
@@ -153,19 +160,23 @@ export async function mountSidebar(values) {
   }
   const mountOnce = await createSidebarMounter({ ...values, cache: Boolean(values.watch) });
   let status = '';
-  do {
-    let interval = 5000;
-    try {
-      const results = await mountOnce(values.port);
-      const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';
-      if (message !== status) console.log(message);
-      status = message;
-    } catch (err) {
-      if (!values.watch) throw err;
-      interval = 2000;
-      if (status !== err.message) console.error(err.message + ' · 等待重新连接');
-      status = err.message;
-    }
-    if (values.watch) await delay(interval);
-  } while (values.watch);
+  try {
+    do {
+      let interval = 5000;
+      try {
+        const results = await mountOnce(values.port);
+        const message = results.some(r => r.visible) ? 'Codex Powertools 入口已显示' : '等待 Codex 侧栏出现';
+        if (message !== status) console.log(message);
+        status = message;
+      } catch (err) {
+        if (!values.watch) throw err;
+        interval = 2000;
+        if (status !== err.message) console.error(err.message + ' · 等待重新连接');
+        status = err.message;
+      }
+      if (values.watch) await delay(interval);
+    } while (values.watch);
+  } finally {
+    mountOnce.close?.();
+  }
 }

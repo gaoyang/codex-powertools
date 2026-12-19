@@ -176,7 +176,12 @@ export async function runDaemon(options = {}) {
   }
 
   let running = true;
-  const stop = () => { running = false; };
+  const stopController = new AbortController();
+  const stop = () => {
+    running = false;
+    stopController.abort();
+    mountOnce.close?.();
+  };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
 
@@ -251,9 +256,10 @@ export async function runDaemon(options = {}) {
         setStatus(`守护轮询异常：${err.message}`);
         interval = 3000;
       }
-      if (running) await delay(interval);
+      if (running) await delay(interval, undefined, { signal: stopController.signal }).catch(() => {});
     }
   } finally {
+    mountOnce.close?.();
     winQueryClient?.close();
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
