@@ -165,6 +165,8 @@ export const MESSAGES = {
     'settings.composerEffect.previewHint': '移动鼠标试试，再悬停到发送按钮上。',
 
     'activeThreads.unread': '未读',
+    'settings.agy.title': '引用 Antigravity 对话',
+    'settings.agy.desc': '输入 @agy- 搜索本机项目和对话。选中后将近期消息摘录保存为本地文件，并在草稿中引用。',
     'settings.activeThreads.title': '汇总活跃会话',
     'settings.activeThreads.desc': '在侧栏 Powertools 下方集中显示工作中、等待操作和未读的会话。',
     'settings.sidebar.title': '侧栏会话动效',
@@ -417,6 +419,8 @@ export const MESSAGES = {
     'settings.composerEffect.previewHint': 'Move your pointer around, then hover over the send button.',
 
     'activeThreads.unread': 'Unread',
+    'settings.agy.title': 'Reference Antigravity conversations',
+    'settings.agy.desc': 'Type @agy- to search local projects and conversations. Selecting one saves an excerpt locally and adds a file mention to your draft.',
     'settings.activeThreads.title': 'Group active threads',
     'settings.activeThreads.desc': 'Show working, pending and unread threads below Powertools in the sidebar.',
     'settings.sidebar.title': 'Sidebar thread effects',

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
 import { readBuildInfo } from './release-format.mjs';
-import { readAntigravity } from './antigravity.mjs';
+import { antigravityReference, hasAntigravityClient, readAntigravity } from './antigravity.mjs';
 import { installAgyMentions } from './agy-mentions.mjs';
 import { createPageListener, runOnCodexPages } from './cdp.mjs';
 import { installSidebar, installUpdateControls, installUpdateToast, mountEntry } from './renderer.mjs';
@@ -51,17 +51,18 @@ export function probeSidebar(expected) {
 }
 
 export async function createSidebarMounter(values = {}) {
-  const [template, beamCss, powerSliderCss, buildInfo] = await Promise.all([
+  const [template, beamCss, powerSliderCss, buildInfo, agyDetected] = await Promise.all([
     readFile(new URL('./overview.html', import.meta.url), 'utf8'),
     readFile(new URL('./vendor/agy/sidebar-beam.css', import.meta.url), 'utf8'),
     readFile(new URL('./power-slider.css', import.meta.url), 'utf8'),
-    values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url)))
+    values.build ? Promise.resolve(values.build) : readBuildInfo(fileURLToPath(new URL('../', import.meta.url))),
+    values.watch ? hasAntigravityClient() : false
   ]);
   const instance = randomUUID();
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry];
   const listen = values.watch ? createPageListener(function exchange(reply) {
     return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
-  }, async ({ token, id }) => ({ token, ...await readAntigravity(id) })) : undefined;
+  }, async ({ token, id }) => ({ token, ...await (id === null ? readAntigravity() : antigravityReference(id, currentHome)) })) : undefined;
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
@@ -136,6 +137,7 @@ export async function createSidebarMounter(values = {}) {
       updates: values.updates?.snapshot(),
       build: buildInfo,
       agyAvailable: Boolean(listen),
+      agyDetected,
       cycleAvailable: Boolean(cycles),
       cycleResult: cycles?.result,
       offline: values.offline

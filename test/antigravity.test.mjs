@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { installAgyMentions } from '../desktop/agy-mentions.mjs';
-import { readAntigravity } from '../desktop/antigravity.mjs';
+import { antigravityReference, hasAntigravityClient, readAntigravity } from '../desktop/antigravity.mjs';
 import { createPageListener } from '../desktop/cdp.mjs';
 
 test('Antigravity lookup never creates a missing index', async () => {
@@ -48,6 +48,17 @@ test('Antigravity reads metadata first, then merges only the chosen thread by st
     const { text } = await readAntigravity('a', file);
     assert.ok(text.includes('user: 继续'));
     assert.ok(text.length < 6200);
+    assert.deepEqual(await antigravityReference('child', dir, file), { error: true });
+    const ref = await antigravityReference('a', dir, file);
+    assert.equal(path.dirname(ref.path), path.join(dir, 'agy-references'));
+    assert.match(path.basename(ref.path), /^[0-9a-f]{64}\.md$/);
+    assert.equal(ref.text, undefined);
+    assert.match(await readFile(ref.path, 'utf8'), /Title[\s\S]*Workspace: \/tmp\/a b[\s\S]*> user: 继续/);
+    if (process.platform !== 'win32') assert.equal((await stat(ref.path)).mode & 0o077, 0);
+    assert.deepEqual(await antigravityReference('a', dir, file), ref);
+    await writeFile(ref.path, 'edited');
+    assert.deepEqual(await antigravityReference('a', dir, file), { error: true });
+    assert.equal(await readFile(ref.path, 'utf8'), 'edited');
     db.exec('DROP TABLE conversations_fts');
     assert.deepEqual(await readAntigravity('b', file), { text: 'fallback', preview: true });
   } finally { db.close(); }
@@ -99,133 +110,104 @@ test('createPageListener deduplicates per page, relays requests, and closes sock
   assert.equal(created.length, 1);
 });
 
-test('installAgyMentions is self-contained, filters threads, inserts only over @agy-, and cleans up', async () => {
+test('native mention menu inserts a file through Codex, preserves other entries and discards stale responses', async () => {
   const listeners = new Map();
-  const dispatched = [];
-  const selection = {
-    isCollapsed: true,
-    anchorNode: null,
-    anchorOffset: 0,
-    setBaseAndExtent(node, start, _endNode, end) {
-      this.range = { node, start, end };
+  const makeNode = () => ({
+    children: [], attrs: new Map(),
+    setAttribute(k, v) { this.attrs.set(k, v); },
+    removeAttribute(k) { this.attrs.delete(k); },
+    append(...items) { this.children.push(...items); },
+    prepend(item) { item.parentElement = this; item.isConnected = true; this.children.unshift(item); },
+    remove() {
+      if (this.parentElement) this.parentElement.children.shift();
+      this.parentElement = null;
+      this.isConnected = false;
+    },
+    get firstElementChild() { return this.children[0]; },
+    replaceChildren() { this.children = []; },
+    scrollIntoView() {},
+    click() { this.onclick(); }
+  });
+  const inserted = [];
+  const menu = makeNode();
+  const native = makeNode();
+  menu.append(native);
+  menu.querySelectorAll = () => [...menu.firstElementChild.children[1].children, native];
+  menu.__reactFiber$test = { alternate: { memoizedProps: {
+    query: 'agy-demo',
+    onAddContext(entry) {
+      assert.equal(entry.type, 'mention');
+      entry.insertMention({
+        composerController: { insertAtMention: (...args) => inserted.push(args) },
+        mentionState: 'native range'
+      });
+    }
+  } } };
+  const editor = { closest: () => editor, contains: el => el === editor };
+  const node = { nodeType: 3, data: '继续 @agy-demo 后面', parentElement: editor };
+  const selection = { isCollapsed: true, anchorNode: node, anchorOffset: '继续 @agy-demo'.length };
+  const window = {
+    getSelection: () => selection,
+    addEventListener(name, fn, opts) {
+      listeners.set(name, fn);
+      opts.signal.addEventListener('abort', () => listeners.delete(name));
     }
   };
-  const makeNode = (tag = 'div') => {
-    const node = {
-      tag,
-      attrs: new Map(),
-      children: [],
-      style: {},
-      isConnected: false,
-      offsetWidth: 400,
-      offsetHeight: 160,
-      textContent: '',
-      setAttribute(k, v) { this.attrs.set(k, v); },
-      getAttribute(k) { return this.attrs.get(k); },
-      replaceChildren(...items) { this.children = items; },
-      append(...items) { for (const item of items) { item.isConnected = true; this.children.push(item); } },
-      remove() { this.isConnected = false; },
-      showPopover() { this.popoverOpen = true; },
-      scrollIntoView() {},
-      attachShadow() {
-        const list = makeNode('main');
-        const note = makeNode('footer');
-        const counter = makeNode('small');
-        return {
-          set innerHTML(_) {},
-          querySelector(sel) {
-            if (sel === 'main') return list;
-            if (sel === 'footer') return note;
-            if (sel === 'small') return counter;
-            return null;
-          }
-        };
-      }
-    };
-    return node;
+  const document = {
+    activeElement: editor, body: {}, createElement: makeNode,
+    querySelector(selector) {
+      assert.equal(selector, '[data-mention-list-scroll-area]');
+      return menu;
+    }
   };
-  const editor = {
-    closest: sel => sel.includes('contenteditable') || sel.includes('composer') ? editor : null,
-    contains: el => el === editor,
-    getBoundingClientRect: () => ({ left: 40, top: 400, bottom: 440 }),
-    dispatchEvent(event) { dispatched.push(event); return false; }
-  };
-  const textNode = { nodeType: 3, data: '继续 @agy-demo 后面', parentElement: editor };
-  selection.anchorNode = textNode;
-  selection.anchorOffset = '继续 @agy-demo'.length;
-
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    innerWidth: globalThis.innerWidth,
-    innerHeight: globalThis.innerHeight,
-    DataTransfer: globalThis.DataTransfer,
-    ClipboardEvent: globalThis.ClipboardEvent
-  };
-  try {
-    globalThis.innerWidth = 1000;
-    globalThis.innerHeight = 800;
-    globalThis.DataTransfer = class {
-      constructor() { this.map = new Map(); }
-      setData(k, v) { this.map.set(k, v); }
-      getData(k) { return this.map.get(k); }
-    };
-    globalThis.ClipboardEvent = class {
-      constructor(type, init) { this.type = type; this.clipboardData = init.clipboardData; }
-    };
-    globalThis.document = {
-      activeElement: editor,
-      body: makeNode('body'),
-      createElement: tag => makeNode(tag),
-      dispatchEvent(ev) { dispatched.push(ev); }
-    };
-    globalThis.window = {
-      getSelection: () => selection,
-      addEventListener(name, fn, opts) {
-        listeners.set(name, fn);
-        opts?.signal?.addEventListener('abort', () => listeners.delete(name));
-      }
-    };
-
-    const install = new Function('return (' + installAgyMentions.toString() + ')')();
-    const agy = install({ locale: 'zh-CN' });
-
-    const firstReqPromise = agy.exchange(null);
+  const install = new Function('window', 'document', 'MutationObserver',
+    'return (' + installAgyMentions.toString() + ')')(window, document, class { observe() {} disconnect() {} });
+  const agy = install({ locale: 'zh-CN' });
+  const items = [
+    { id: 'c1', title: 'Other task', project: 'misc', folder: '/tmp/misc', modified: '2026-12-19' },
+    { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: '2026-12-20' }
+  ];
+  assert.equal(listeners.size, 0);
+  agy.setEnabled(true);
+  let idle = agy.exchange(null);
+  for (const stale of [true, false]) {
     listeners.get('input')();
-    const listReq = await firstReqPromise;
-    assert.equal(listReq.id, null);
-
-    const secondReqPromise = agy.exchange({
-      token: listReq.token,
-      items: [
-        { id: 'c1', title: 'Other task', project: 'misc', folder: '/tmp/misc', modified: '2026-12-19' },
-        { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: '2026-12-20' }
-      ]
-    });
-
+    const req = await idle;
+    assert.equal(req.id, null);
+    const detail = agy.exchange({ token: req.token, items });
+    assert.equal(menu.children.length, 2);
+    assert.equal(menu.firstElementChild.attrs.get('data-mention-section-id'), 'antigravity');
+    assert.equal(menu.querySelectorAll().length, 2);
     let prevented = false;
-    listeners.get('keydown')({
-      key: 'Tab',
-      isComposing: false,
-      preventDefault() { prevented = true; },
-      stopImmediatePropagation() {}
-    });
-    assert.equal(prevented, true);
-
-    const detailReq = await secondReqPromise;
-    assert.equal(detailReq.id, 'c2');
-
-    const idlePromise = agy.exchange({ token: detailReq.token, text: 'user: hi\nagent: hello', preview: false });
-    assert.deepEqual(selection.range, { node: textNode, start: 3, end: 12 });
-    const paste = dispatched.find(ev => ev.type === 'paste');
-    assert.ok(paste);
-    assert.match(paste.clipboardData.getData('text/plain'), /demo-app · Fix mention · \/tmp\/demo/);
-    assert.match(paste.clipboardData.getData('text/plain'), /user: hi\nagent: hello/);
-
-    agy.dispose();
-    assert.equal(await idlePromise, null);
-    assert.equal(listeners.size, 0);
-  } finally {
-    Object.assign(globalThis, prev);
+    listeners.get('keydown')({ key: 'Tab', preventDefault() { prevented = true; }, stopImmediatePropagation() {} });
+    assert.ok(prevented);
+    const chosen = await detail;
+    assert.equal(chosen.id, 'c2');
+    if (stale) {
+      agy.setEnabled(false);
+      assert.equal(listeners.size, 0);
+      agy.setEnabled(true);
+    }
+    idle = agy.exchange({ token: chosen.token, path: '/private/ref.md' });
+    assert.equal(inserted.length, stale ? 0 : 1);
+    assert.deepEqual(menu.children, [native]);
   }
+  assert.deepEqual(inserted[0], [{
+    label: 'AGY · demo-app · Fix mention', path: '/private/ref.md', fsPath: '/private/ref.md', matchType: 'file'
+  }, 'native range']);
+  agy.dispose();
+  assert.equal(await idle, null);
+  assert.equal(listeners.size, 0);
+});
+
+test('Antigravity detection requires an installed client, not just leftover local data', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'agy-client-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const options = { platform: 'win32', home, env: {} };
+  await mkdir(path.join(home, '.gemini/antigravity'), { recursive: true });
+  assert.equal(await hasAntigravityClient(options), false);
+  const dir = path.join(home, 'AppData/Local/Programs/Antigravity');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'Antigravity.exe'), '');
+  assert.equal(await hasAntigravityClient(options), true);
 });

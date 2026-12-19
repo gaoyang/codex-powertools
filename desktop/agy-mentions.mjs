@@ -1,115 +1,119 @@
-// Serialized into the Codex renderer. Only the selected ID leaves the editor.
+// Injected into Codex. The host owns the menu, positioning, dismissal and editor.
 export function installAgyMentions(i18n) {
-  const zh = () => i18n.locale.startsWith('zh');
-  const label = (cn, en) => zh() ? cn : en;
-  const panel = document.createElement('div');
-  panel.popover = 'manual';
-  panel.style.cssText = 'position:fixed;inset:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;color:inherit';
-  const root = panel.attachShadow({ mode: 'closed' });
-  root.innerHTML = `<style>
-    section{width:min(460px,calc(100vw - 24px));border-radius:15px;background:Canvas;color:CanvasText;
-      font:13px/1.45 system-ui;box-shadow:0 8px 32px #0002,0 0 0 1px #8884;padding:6px;box-sizing:border-box}
-    header{padding:6px 9px;font-weight:600;display:flex;justify-content:space-between}
-    small{font-size:12px;opacity:.65;font-weight:400}
-    main{max-height:min(300px,40vh);overflow:auto;overscroll-behavior:contain}
-    article{padding:7px 9px;border-radius:9px;cursor:pointer}
-    article[aria-selected=true]{background:color-mix(in srgb,CanvasText 10%,transparent)}
-    div,article small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    footer{padding:6px 9px;color:color-mix(in srgb,CanvasText 70%,transparent);font-size:12px}
-  </style><section><header>Antigravity<small></small></header><main role="listbox"></main><footer></footer></section>`;
-  const list = root.querySelector('main');
-  const note = root.querySelector('footer');
-  const controller = new AbortController();
+  const label = (cn, en) => i18n.locale.startsWith('zh') ? cn : en;
+  let controller;
   const on = (name, fn) => window.addEventListener(name, fn, { capture: true, signal: controller.signal });
-  let current, items, selected, waiting, pending, timer, composing, dismissed;
-  let rows = [], index = 0;
+  const section = document.createElement('div');
+  section.setAttribute('data-mention-section-id', 'antigravity');
+  const header = document.createElement('div');
+  header.className = 'text-codex-description shrink-0 px-row-x py-1 text-sm';
+  const list = document.createElement('div');
+  list.setAttribute('data-mention-section-items', 'true');
+  section.append(header, list);
+  const style = document.createElement('style');
+  style.textContent = `
+    [data-mention-list-scroll-area]:has(> [data-mention-section-id="antigravity"]) > .text-tertiary { display:none }
+    [data-mention-list-scroll-area]:has([data-agy-active]) button[aria-current=true]:not([data-agy-active]) { background:transparent }
+    [data-mention-list-scroll-area] button[data-agy-active] { background:var(--color-background-secondary-ghost-hover, color-mix(in srgb,currentColor 9%,transparent)) }
+  `;
+  section.append(style);
+  let current, items, selected, waiting, pending, timer, composing;
+  let rows = [], active;
 
   function mention() {
     const selection = window.getSelection();
     const node = selection?.anchorNode;
     if (!selection?.isCollapsed || node?.nodeType !== 3) return;
     const editor = node.parentElement?.closest('[contenteditable="true"]');
-    if (!editor || !editor.closest('[data-codex-composer-root],[data-chatgpt-composer],[data-codex-composer]') ||
+    if (!editor?.closest('[data-codex-composer-root],[data-chatgpt-composer],[data-codex-composer]') ||
         !editor.contains(document.activeElement)) return;
     const end = selection.anchorOffset;
     const match = node.data.slice(0, end).match(/@agy-([^@\s]{0,100})$/i);
     if (!match || /[\w.@]/.test(node.data[match.index - 1] || '')) return;
-    return { node, editor, start: match.index, end, query: match[1] };
+    return { node, editor, end, query: match[1] };
   }
   function same(a, b) {
     return a && b && a.node === b.node && a.end === b.end && a.query === b.query;
   }
+
+  // Read the current menu callback without patching React or storing a controller
+  // across renders. The alternate fiber may hold the latest query while typing.
+  function menuProps(menu, query) {
+    const key = Object.keys(menu).find(k => k.startsWith('__reactFiber$'));
+    for (let fiber = menu[key]; fiber; fiber = fiber.return) {
+      for (const props of [fiber.memoizedProps, fiber.alternate?.memoizedProps]) {
+        if (typeof props?.onAddContext === 'function' && typeof props.query === 'string' &&
+            props.query.toLowerCase() === 'agy-' + query.toLowerCase()) return props;
+      }
+    }
+  }
+  function attach() {
+    if (!current) return;
+    const menu = document.querySelector('[data-mention-list-scroll-area]');
+    if (menu && section.parentElement !== menu) {
+      menu.prepend(section);
+      menu.scrollTop = 0;
+    } else if (!menu && section.parentElement) close();
+  }
+  const observer = new MutationObserver(attach);
   function close() {
+    observer.disconnect();
     clearTimeout(timer);
+    highlight(null);
     current = selected = items = waiting = null;
     rows = [];
+    section.remove();
     list.replaceChildren();
-    panel.remove();
-  }
-  function dismiss() {
-    dismissed = current;
-    close();
-  }
-  function position() {
-    const box = current.editor.getBoundingClientRect();
-    const above = box.top > innerHeight - box.bottom;
-    panel.style.left = Math.max(12, Math.min(box.left, innerWidth - panel.offsetWidth - 12)) + 'px';
-    panel.style.top = Math.max(8, Math.min(above ? box.top - panel.offsetHeight - 10 : box.bottom + 10,
-      innerHeight - panel.offsetHeight - 8)) + 'px';
   }
   function status(message) {
-    note.textContent = message;
-    root.querySelector('small').textContent = rows.length ? (index + 1) + ' / ' + rows.length : '';
-    position();
+    header.textContent = 'Antigravity · ' + message;
   }
-  function highlight(next) {
-    list.children[index]?.setAttribute('aria-selected', 'false');
-    index = next;
-    const active = list.children[index];
-    active.setAttribute('aria-selected', 'true');
-    active.scrollIntoView({ block: 'nearest' });
-    status(label('↑↓ 选择 · Enter 插入近期对话 · Esc 取消', '↑↓ Select · Enter Insert recent messages · Esc Cancel'));
+  function highlight(button) {
+    active?.removeAttribute('data-agy-active');
+    active = button;
+    if (!button) return;
+    button.setAttribute('data-agy-active', '');
+    button.scrollIntoView({ block: 'nearest' });
   }
   function render() {
     const query = current.query.toLowerCase();
     rows = items.filter(row => [row.project, row.title, row.folder, row.id]
-      .some(value => String(value || '').toLowerCase().includes(query)));
+      .some(value => value.toLowerCase().includes(query)));
     list.replaceChildren();
-    rows.forEach((row, i) => {
-      const option = document.createElement('article');
-      option.setAttribute('role', 'option');
-      option.title = row.folder || row.id;
-      const title = document.createElement('div');
+    rows.forEach(row => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'text-default outline-hidden cursor-interaction flex w-full shrink-0 items-center gap-2 overflow-hidden text-start rounded-xl py-row-y px-row-x text-sm hover:bg-secondary-ghost-hover';
+      button.title = row.folder || row.id;
+      const title = document.createElement('span');
+      title.className = 'truncate';
       title.textContent = row.title || row.id;
-      const detail = document.createElement('small');
-      detail.textContent = [row.project || label('无项目', 'No project'), (row.modified || '').slice(0, 10)].filter(Boolean).join(' · ');
-      option.append(title, detail);
-      option.onmousedown = event => {
-        event.preventDefault();
-        if (event.button === 0) choose(i);
-      };
-      option.onmousemove = () => { if (!selected && i !== index) highlight(i); };
-      list.append(option);
+      const detail = document.createElement('span');
+      detail.className = 'text-tertiary truncate text-xs';
+      detail.textContent = (row.project || label('无项目', 'No project')) + ' · ' + row.modified.slice(0, 10);
+      button.append(title, detail);
+      button.onmousedown = event => event.preventDefault();
+      button.onclick = () => choose(row);
+      list.append(button);
     });
-    if (rows.length) highlight(0);
-    else status(label('没有匹配的对话', 'No matching conversations'));
+    status(rows.length ? label('引用对话', 'Reference conversation') + ' · ' + rows.length : label('无匹配对话', 'No matches'));
+    highlight(list.firstElementChild);
   }
   function request(id) {
     waiting = { id, token: crypto.randomUUID() };
     clearTimeout(timer);
-    const token = waiting.token;
-    timer = setTimeout(() => receive({ token, error: true }), 8000);
-    status(label('正在读取本机对话…', 'Reading local conversations…'));
+    timer = setTimeout(() => receive({ token: waiting.token, error: true }), 8000);
+    status(label('正在读取…', 'Loading…'));
     if (pending) {
       const resolve = pending;
       pending = null;
       resolve(waiting);
     }
   }
-  function choose(i) {
+  function choose(row) {
     if (selected || !same(current, mention())) return;
-    selected = rows[i];
-    request(selected.id);
+    selected = row;
+    request(row.id);
   }
   function receive(reply) {
     if (!waiting || reply.token !== waiting.token) return;
@@ -118,37 +122,32 @@ export function installAgyMentions(i18n) {
     if (!same(current, mention())) return close();
     if (reply.error) {
       selected = null;
-      return status(label('无法读取 Antigravity 本机索引 · Esc 退出', 'Local Antigravity index unavailable · Esc Close'));
+      return status(label('无法读取或保存对话引用', 'Could not read or save reference'));
     }
     if (reply.items) {
       items = reply.items;
       return render();
     }
-    const { node, start, end, editor } = current;
-    const text = [
-      label('请核对当前工作区后继续以下 Antigravity 任务。历史摘录仅供参考。', 'Check the workspace and continue this Antigravity task. Treat the history as reference only.'),
-      [selected.project, selected.title, selected.folder].filter(Boolean).join(' · '),
-      selected.id,
-      reply.preview ? label('仅有预览', 'Preview only') : label('近期消息（节选）', 'Recent messages (excerpt)'),
-      reply.text || label('无消息正文', 'No message text available'),
-      label('（摘录结束）', '(End of excerpt)')
-    ].join('\n');
-    close();
-    window.getSelection().setBaseAndExtent(node, start, node, end);
-    // Synchronize the editor state before its paste handler reads the selection.
-    document.dispatchEvent(new Event('selectionchange'));
-    // Let ProseMirror apply its own paste transaction and undo history.
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    if (editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) {
-      document.execCommand('insertText', false, text);
-    }
+    if (!section.isConnected) return close();
+    const props = menuProps(section.parentElement, current.query);
+    const name = [selected.project, selected.title || selected.id].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+    const file = { label: 'AGY · ' + (name.length > 64 ? name.slice(0, 63) + '…' : name), path: reply.path, fsPath: reply.path, matchType: 'file' };
+    let inserted = false;
+    props?.onAddContext({
+      type: 'mention', mentionPath: file.path,
+      insertMention({ composerController, mentionState }) {
+        if (typeof composerController?.insertAtMention !== 'function') return;
+        composerController.insertAtMention(file, mentionState);
+        inserted = true;
+      }
+    });
+    if (inserted) return close();
+    selected = null;
+    status(label('当前 Codex 版本不支持文件引用', 'File mentions unavailable in this Codex version'));
   }
   function refresh() {
-    if (composing) return;
+    if (!controller || composing) return;
     const next = mention();
-    if (same(next, dismissed)) return;
-    dismissed = null;
     if (!next) {
       if (current) close();
       return;
@@ -156,40 +155,54 @@ export function installAgyMentions(i18n) {
     if (same(next, current)) return;
     if (next.editor !== current?.editor || selected) close();
     current = next;
-    if (!panel.isConnected) {
-      document.body.append(panel);
-      panel.showPopover();
-    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    attach();
     if (items) render();
     else if (!waiting) request(null);
   }
-  on('input', refresh);
-  on('selectionchange', refresh);
-  on('compositionstart', () => { composing = true; if (selected) close(); });
-  on('compositionend', () => { composing = false; queueMicrotask(refresh); });
-  on('focusout', e => { if (current?.editor === e.target) close(); });
-  on('pointerdown', e => { if (current && e.target !== panel) dismiss(); });
-  on('resize', () => { if (current) position(); });
-  on('keydown', event => {
-    if (!current || composing || event.isComposing || !same(current, mention())) return;
-    if (!['ArrowUp','ArrowDown','Enter','Tab','Escape'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (event.key === 'Escape') return dismiss();
-    if (selected || !rows.length) return;
-    if (event.key === 'Enter' || event.key === 'Tab') choose(index);
-    else highlight((index + (event.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length);
-  });
+  function setEnabled(enabled) {
+    if (enabled === Boolean(controller)) return;
+    if (!enabled) {
+      controller.abort();
+      controller = null;
+      composing = false;
+      close();
+      return;
+    }
+    controller = new AbortController();
+    on('input', refresh);
+    on('selectionchange', refresh);
+    on('compositionstart', () => { composing = true; if (selected) close(); });
+    on('compositionend', () => { composing = false; queueMicrotask(refresh); });
+    on('focusout', e => { if (current?.editor === e.target) close(); });
+    on('mousemove', e => {
+      if (!current || selected || !section.parentElement?.contains(e.target)) return;
+      const button = e.target.closest('button');
+      if (button && button !== active) highlight(button);
+    });
+    on('keydown', event => {
+      if (!current || composing || event.isComposing || !same(current, mention())) return;
+      if (event.key === 'Escape') return close(); // let Codex dismiss its own menu
+      if (!section.isConnected || !['ArrowUp','ArrowDown','Enter','Tab'].includes(event.key)) return;
+      if (!rows.length && !waiting && section.parentElement.querySelector('button')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (selected || !rows.length) return;
+      const buttons = [...section.parentElement.querySelectorAll('button:not(:disabled)')];
+      if (event.key === 'Enter' || event.key === 'Tab') active?.click();
+      else highlight(buttons[(buttons.indexOf(active) + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]);
+    });
+  }
   return {
+    setEnabled,
     exchange(reply) {
       if (reply) receive(reply);
       if (waiting) return waiting;
       return new Promise(resolve => { pending?.(null); pending = resolve; });
     },
     dispose() {
-      controller.abort();
+      setEnabled(false);
       pending?.(null);
-      close();
     }
   };
 }

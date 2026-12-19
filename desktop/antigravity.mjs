@@ -1,5 +1,25 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+
+export async function hasAntigravityClient({ platform = process.platform, home = homedir(), env = process.env } = {}) {
+  let candidates = [];
+  if (platform === 'darwin') {
+    candidates = ['/Applications', path.join(home, 'Applications')].map(dir =>
+      path.join(dir, 'Antigravity.app', 'Contents', 'MacOS', 'Antigravity'));
+  } else if (platform === 'win32') {
+    const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    candidates = [path.join(local, 'Programs'), env.ProgramFiles, env['ProgramFiles(x86)']]
+      .filter(Boolean).map(dir => path.join(dir, 'Antigravity', 'Antigravity.exe'));
+  } else {
+    candidates = ['/usr/bin/antigravity', '/opt/Antigravity/antigravity', path.join(home, '.local/bin/antigravity')];
+  }
+  for (const file of candidates) {
+    if (await stat(file).then(info => info.isFile(), () => false)) return true;
+  }
+  return false;
+}
 
 function workspacePaths(value) {
   try {
@@ -84,4 +104,37 @@ export async function readAntigravity(id = null, file = path.join(homedir(), '.g
   } finally {
     db?.close();
   }
+}
+
+// A draft must keep pointing at the exact excerpt the user chose, even after
+// the source conversation changes. Never use a title or renderer input as a path.
+export async function antigravityReference(id, home, file) {
+  if (typeof id !== 'string' || !id || id.length > 128) return { error: true };
+  const { items } = await readAntigravity(null, file);
+  const item = items?.find(row => row.id === id);
+  if (!item) return { error: true };
+  const { text, preview } = await readAntigravity(id, file);
+  if (!text) return { error: true };
+  const content = [
+    '# Antigravity · ' + (item.title || id), '',
+    'Project: ' + (item.project || '—'),
+    'Workspace: ' + (item.folder || '—'),
+    'Conversation: ' + id,
+    'Updated: ' + item.modified, '',
+    'Historical context only. Check the current workspace and user request before continuing.',
+    '', preview ? '## Preview only' : '## Recent messages (excerpt)', '',
+    ...text.split(/\r?\n/).map(line => '> ' + line), ''
+  ].join('\n');
+  const hash = createHash('sha256').update(content).digest('hex');
+  const dir = path.resolve(home, 'agy-references');
+  const target = path.join(dir, hash + '.md');
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(target, content, { flag: 'wx', mode: 0o600 });
+    } catch (err) {
+      if (err.code !== 'EEXIST' || await readFile(target, 'utf8') !== content) return { error: true };
+    }
+    return { path: target, preview };
+  } catch { return { error: true }; }
 }

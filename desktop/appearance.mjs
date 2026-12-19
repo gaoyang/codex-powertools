@@ -1,5 +1,5 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
@@ -35,6 +35,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (Number.isInteger(size) && size >= 50 && size <= 150 && size % 5 === 0) settings.buddySize = size;
     settings.composerEffectEnabled = typeof value?.composerEffectEnabled === 'boolean'
       ? value.composerEffectEnabled : effects.has(effect);
+    // Leave the automatic default unset when saving unrelated preferences.
+    if (typeof value?.agyMentions === 'boolean') settings.agyMentions = value.agyMentions;
     if (typeof value?.activeThreads === 'boolean') settings.activeThreads = value.activeThreads;
     if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
   }
@@ -378,6 +380,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       });
     }
   }
+  const agyToggle = view.querySelector('#agy-mentions');
+  if (agyToggle) {
+    agyToggle.disabled = !agy;
+    agyToggle.onchange = e => save('agyMentions', e.target.checked);
+  }
   const threadToggle = view.querySelector('#active-threads');
   if (threadToggle) threadToggle.onchange = e => save('activeThreads', e.target.checked);
   const group = document.createElement('div');
@@ -690,6 +697,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         : tr('settings.composerEffect.previewHint', '移动鼠标试试，再悬停到发送按钮上。');
     }
     const powerSliderSwitch = view.querySelector('#power-slider-options')?.querySelector('input[type=checkbox]');
+    const agyEnabled = settings.agyMentions ?? agyDetected;
+    if (agyToggle) agyToggle.checked = Boolean(agy && agyEnabled);
+    agy?.setEnabled(agyEnabled);
     if (threadToggle) threadToggle.checked = settings.activeThreads;
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;

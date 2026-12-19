@@ -1165,3 +1165,36 @@ test('active thread shortcuts follow native rows and persist independently of si
   assert.equal(menu.nextElementSibling, second);
   app.dispose();
 });
+
+test('Antigravity toggle follows detection until explicitly changed and survives remounts', t => {
+  const { doc, view } = composerEnv(t);
+  let stored = '{"powerSlider":false}';
+  localStorage.getItem = () => stored;
+  localStorage.setItem = (_, value) => { stored = value; };
+  const toggle = doc.createElement('input');
+  toggle.setAttribute('id', 'agy-mentions');
+  view.append(toggle);
+  let enabled;
+  const agy = { setEnabled(value) { enabled = value; } };
+  function mount(detected, expected) {
+    const app = installAppearance(view, '', {}, null, null, null, '', null, {}, null, agy, detected);
+    app.attach();
+    assert.equal(toggle.checked, expected);
+    assert.equal(enabled, expected);
+    return app;
+  }
+  let app = mount(false, false);
+  view.querySelector('#sidebar-style').onchange({ target: { value: 'pulse-inner' } });
+  assert.equal(JSON.parse(stored).agyMentions, undefined);
+  app.dispose();
+  app = mount(true, true);
+  toggle.onchange({ target: { checked: false } });
+  assert.equal(enabled, false);
+  assert.equal(JSON.parse(stored).agyMentions, false);
+  app.dispose();
+  app = mount(true, false);
+  toggle.onchange({ target: { checked: true } });
+  assert.equal(enabled, true);
+  app.dispose();
+  mount(false, true).dispose();
+});
