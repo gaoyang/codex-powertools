@@ -9,7 +9,7 @@ function formatEvalError(reply) {
   return detail ? '页面脚本执行失败：' + detail : '页面脚本执行失败';
 }
 
-async function updatePage(url, expression) {
+export async function updatePage(url, expression) {
   const socket = new WebSocket(url);
   let timer;
   try {
@@ -177,7 +177,7 @@ export async function runOnCodexPages(port, pageFunction, argument, rendererHelp
 
 // Keep one pending renderer promise per page so typing never waits for the
 // five-second dashboard refresh. A navigation or unmount ends the request loop.
-export function createPageListener(exchange, respond, Socket = WebSocket) {
+export function createPageListener(exchange, respond, Socket = WebSocket, instance = null) {
   const sockets = new Map();
   let closed = false;
   const listen = url => {
@@ -189,7 +189,7 @@ export function createPageListener(exchange, respond, Socket = WebSocket) {
       if (closed || socket.readyState !== Socket.OPEN) return;
       socket.send(JSON.stringify({
         id: ++sequence, method: 'Runtime.evaluate',
-        params: { expression: '(' + exchange.toString() + ')(' + JSON.stringify(response) + ')',
+        params: { expression: '(' + exchange.toString() + ')(' + JSON.stringify(response) + ',' + JSON.stringify(instance) + ')',
           awaitPromise: true, returnByValue: true }
       }));
     }

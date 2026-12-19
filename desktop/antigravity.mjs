@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
+import { conversationExcerpt, saveReference } from './conversation-reference.mjs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -52,25 +52,7 @@ function excerpt(db, id) {
   const turns = chunks.reverse().flatMap(chunk =>
     [...messages(chunk, 'user'), ...messages(chunk, 'agent')].sort((a,b) => a.step - b.step)
   ).filter(turn => turn.text);
-  let remaining = 6000;
-  const lines = [];
-  // Short follow-ups like “commit” need the preceding requests for context.
-  // Reserve at most 4,000 characters, leaving room for the latest agent update.
-  const requests = turns.filter(turn => turn.role === 'user').slice(-3).reverse();
-  const reserved = new Map(requests.map((turn, i) => [turn, Math.min(turn.text.length, i ? 1000 : 2000)]));
-  let reserve = [...reserved.values()].reduce((sum, size) => sum + size, 0);
-  for (const turn of turns.reverse()) {
-    const { role, text } = turn;
-    if (reserved.has(turn)) {
-      reserve -= reserved.get(turn);
-      reserved.delete(turn);
-    } else if (lines.length + reserved.size >= 10 || remaining <= reserve) continue;
-    const size = Math.min(remaining - reserve, 2000);
-    lines.unshift(role + ': ' + (text.length > size ? '…' + text.slice(-size) : text));
-    remaining -= Math.min(size, text.length);
-    if (remaining <= 0 || lines.length >= 10) break;
-  }
-  return lines.join('\n');
+  return conversationExcerpt(turns);
 }
 
 export async function readAntigravity(id = null, file = path.join(homedir(), '.gemini', 'antigravity', 'conversation_summaries.db')) {
@@ -120,26 +102,5 @@ export async function antigravityReference(id, home, file) {
   if (!item) return { error: true };
   const { text, preview } = await readAntigravity(id, file);
   if (!text) return { error: true };
-  const content = [
-    '# Antigravity · ' + (item.title || id), '',
-    'Project: ' + (item.project || '—'),
-    'Workspace: ' + (item.folder || '—'),
-    'Conversation: ' + id,
-    'Updated: ' + item.modified, '',
-    'Historical context only. Check the current workspace and user request before continuing.',
-    '', preview ? '## Preview only' : '## Recent messages (excerpt)', '',
-    ...text.split(/\r?\n/).map(line => '> ' + line), ''
-  ].join('\n');
-  const hash = createHash('sha256').update(content).digest('hex');
-  const dir = path.resolve(home, 'agy-references');
-  const target = path.join(dir, hash + '.md');
-  try {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    try {
-      await writeFile(target, content, { flag: 'wx', mode: 0o600 });
-    } catch (err) {
-      if (err.code !== 'EEXIST' || await readFile(target, 'utf8') !== content) return { error: true };
-    }
-    return { path: target, preview };
-  } catch { return { error: true }; }
+  return saveReference(home, 'Antigravity', item, text, preview);
 }

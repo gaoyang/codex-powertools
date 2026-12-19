@@ -43,7 +43,7 @@ async function* files(dir, issues) {
   }
 }
 
-async function lines(file, visit, issues, optional = false) {
+export async function lines(file, visit, issues, optional = false) {
   const source = createReadStream(file);
   const decoder = file.endsWith('.jsonl.zst') ? zlib.createZstdDecompress() : null;
   const stream = decoder ?? source;

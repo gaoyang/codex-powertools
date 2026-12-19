@@ -1,17 +1,25 @@
-// Injected into Codex. The host owns the menu, positioning, dismissal and editor.
-export function installAgyMentions(i18n) {
+// Injected into either desktop client. The host owns the menu, positioning, dismissal and editor.
+export function installAgyMentions(i18n, reverse = false) {
+  const source = reverse ? 'Codex' : 'Antigravity';
+  const trigger = reverse ? /@codex-([^@\s]{0,100})$/i : /@agy-([^@\s]{0,100})$/i;
+  const menuSelector = reverse ? '[data-mention-menu][role=listbox] > div:first-child' : '[data-mention-list-scroll-area]';
   const label = (cn, en) => i18n.locale.startsWith('zh') ? cn : en;
   let controller;
   const on = (name, fn) => window.addEventListener(name, fn, { capture: true, signal: controller.signal });
   const section = document.createElement('div');
-  section.setAttribute('data-mention-section-id', 'antigravity');
+  section.setAttribute('data-mention-section-id', source.toLowerCase());
   const header = document.createElement('div');
-  header.className = 'text-codex-description shrink-0 px-row-x py-1 text-sm';
+  header.className = reverse ? 'px-2 pt-1.5 pb-0.5 text-sm font-medium text-muted-foreground select-none'
+    : 'text-codex-description shrink-0 px-row-x py-1 text-sm';
   const list = document.createElement('div');
   list.setAttribute('data-mention-section-items', 'true');
   section.append(header, list);
   const style = document.createElement('style');
-  style.textContent = `
+  style.textContent = reverse ? `
+    [data-mention-menu] [data-mention-section-id="codex"] button { display:flex; align-items:center; gap:10px; width:100%; padding:5px 9px; cursor:pointer; font-size:13px; text-align:left }
+    [data-mention-menu] [data-agy-active] { background:var(--secondary,rgba(127,127,127,.16)) }
+    [data-mention-menu]:has([data-agy-active]) [role=option][aria-selected=true] .bg-secondary { background:transparent }
+  ` : `
     [data-mention-list-scroll-area]:has(> [data-mention-section-id="antigravity"]) > .text-tertiary { display:none }
     [data-mention-list-scroll-area]:has([data-agy-active]) button[aria-current=true]:not([data-agy-active]) { background:transparent }
     [data-mention-list-scroll-area] button[data-agy-active] { background:var(--color-background-secondary-ghost-hover, color-mix(in srgb,currentColor 9%,transparent)) }
@@ -25,15 +33,16 @@ export function installAgyMentions(i18n) {
     const node = selection?.anchorNode;
     if (!selection?.isCollapsed || node?.nodeType !== 3) return;
     const editor = node.parentElement?.closest('[contenteditable="true"]');
-    if (!editor?.closest('[data-codex-composer-root],[data-chatgpt-composer],[data-codex-composer]') ||
-        !editor.contains(document.activeElement)) return;
+    if (!editor?.contains(document.activeElement)) return;
+    if (reverse ? !editor.__lexicalEditor?._nodes?.has('contextScopeItemMention')
+      : !editor.closest('[data-codex-composer-root],[data-chatgpt-composer],[data-codex-composer]')) return;
     const end = selection.anchorOffset;
-    const match = node.data.slice(0, end).match(/@agy-([^@\s]{0,100})$/i);
+    const match = node.data.slice(0, end).match(trigger);
     if (!match || /[\w.@]/.test(node.data[match.index - 1] || '')) return;
-    return { node, editor, end, query: match[1] };
+    return { node, editor, end, start: match.index, query: match[1] };
   }
   function same(a, b) {
-    return a && b && a.node === b.node && a.end === b.end && a.query === b.query;
+    return a && b && a.node === b.node && a.end === b.end && a.start === b.start && a.query === b.query;
   }
 
   // Read the current menu callback without patching React or storing a controller
@@ -49,7 +58,7 @@ export function installAgyMentions(i18n) {
   }
   function attach() {
     if (!current) return;
-    const menu = document.querySelector('[data-mention-list-scroll-area]');
+    const menu = document.querySelector(menuSelector);
     if (menu && section.parentElement !== menu) {
       menu.prepend(section);
       menu.scrollTop = 0;
@@ -66,7 +75,7 @@ export function installAgyMentions(i18n) {
     list.replaceChildren();
   }
   function status(message) {
-    header.textContent = 'Antigravity · ' + message;
+    header.textContent = source + ' · ' + message;
   }
   function highlight(button) {
     active?.removeAttribute('data-agy-active');
@@ -83,13 +92,13 @@ export function installAgyMentions(i18n) {
     rows.forEach(row => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'text-default outline-hidden cursor-interaction flex w-full shrink-0 items-center gap-2 overflow-hidden text-start rounded-xl py-row-y px-row-x text-sm hover:bg-secondary-ghost-hover';
+      button.className = reverse ? 'hover:bg-secondary' : 'text-default outline-hidden cursor-interaction flex w-full shrink-0 items-center gap-2 overflow-hidden text-start rounded-xl py-row-y px-row-x text-sm hover:bg-secondary-ghost-hover';
       button.title = row.folder || row.id;
       const title = document.createElement('span');
       title.className = 'truncate';
       title.textContent = row.title || row.id;
       const detail = document.createElement('span');
-      detail.className = 'text-tertiary truncate text-xs';
+      detail.className = reverse ? 'text-muted-foreground truncate text-xs' : 'text-tertiary truncate text-xs';
       detail.textContent = [row.project || label('无项目', 'No project'), String(row.modified ?? '').slice(0, 10)]
         .filter(Boolean).join(' · ');
       button.append(title, detail);
@@ -131,6 +140,11 @@ export function installAgyMentions(i18n) {
       return render();
     }
     if (!section.isConnected) return close();
+    if (reverse) {
+      if (insertLexicalFile(reply.uri)) return close();
+      selected = null;
+      return status(label('无法插入文件引用', 'Could not insert file reference'));
+    }
     const props = menuProps(section.parentElement, current.query);
     const name = [selected.project, selected.title || selected.id].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
     const file = { label: 'AGY · ' + (name.length > 64 ? name.slice(0, 63) + '…' : name), path: reply.path, fsPath: reply.path, matchType: 'file' };
@@ -146,6 +160,25 @@ export function installAgyMentions(i18n) {
     if (inserted) return close();
     selected = null;
     status(label('当前 Codex 版本不支持文件引用', 'File mentions unavailable in this Codex version'));
+  }
+  function insertLexicalFile(uri) {
+    const { editor, node, start, end } = current;
+    const lexical = editor.__lexicalEditor;
+    const Mention = lexical._nodes.get('contextScopeItemMention')?.klass;
+    const Text = lexical._nodes.get('text')?.klass;
+    const state = lexical.getEditorState();
+    const anchor = state._selection?.anchor;
+    if (!Mention || !Text || !anchor || !uri?.startsWith('file:') || anchor.offset !== end) return false;
+    let inserted = false;
+    lexical.update(() => {
+      const text = state._nodeMap.get(anchor.key);
+      if (text?.getTextContent() !== node.data || !text.select) return;
+      const selection = text.select(start, end);
+      const file = new Mention({ data: JSON.stringify({ file: { absoluteUri: uri } }) });
+      selection.insertNodes([file, new Text(' ')]);
+      inserted = true;
+    }, { discrete: true, tag: 'history-push' });
+    return inserted;
   }
   function refresh() {
     if (!controller || composing) return;
@@ -179,18 +212,18 @@ export function installAgyMentions(i18n) {
     on('focusout', e => { if (current?.editor === e.target) close(); });
     on('mousemove', e => {
       if (!current || selected || !section.parentElement?.contains(e.target)) return;
-      const button = e.target.closest('button');
+      const button = e.target.closest(reverse ? 'button,[role=option]' : 'button');
       if (button && button !== active) highlight(button);
     });
     on('keydown', event => {
       if (!current || composing || event.isComposing || !same(current, mention())) return;
-      if (event.key === 'Escape') return close(); // let Codex dismiss its own menu
+      if (event.key === 'Escape') return close(); // let the host dismiss its own menu
       if (!section.isConnected || !['ArrowUp','ArrowDown','Enter','Tab'].includes(event.key)) return;
-      if (!rows.length && !waiting && section.parentElement.querySelector('button')) return;
+      if (!rows.length && !waiting && section.parentElement.querySelector(reverse ? '[role=option]' : 'button')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (selected || !rows.length) return;
-      const buttons = [...section.parentElement.querySelectorAll('button:not(:disabled)')];
+      const buttons = [...section.parentElement.querySelectorAll(reverse ? 'button:not(:disabled),[role=option]' : 'button:not(:disabled)')];
       if (event.key === 'Enter' || event.key === 'Tab') active?.click();
       else highlight(buttons[(buttons.indexOf(active) + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]);
     });

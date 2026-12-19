@@ -9,6 +9,7 @@ import { defaultHome } from './history.mjs';
 import { buildReport } from './report.mjs';
 import { readBuildInfo } from './release-format.mjs';
 import { antigravityReference, hasAntigravityClient, readAntigravity } from './antigravity.mjs';
+import { createAntigravityBridge } from './antigravity-cdp.mjs';
 import { installAgyMentions } from './agy-mentions.mjs';
 import { createPageListener, runOnCodexPages } from './cdp.mjs';
 import { installSidebar, installUpdateControls, installUpdateToast, mountEntry } from './renderer.mjs';
@@ -161,9 +162,11 @@ export async function mountSidebar(values) {
     return;
   }
   const mountOnce = await createSidebarMounter({ ...values, cache: Boolean(values.watch) });
+  const antigravity = values.watch && !values['preview-home'] ? createAntigravityBridge(values.home) : null;
   let status = '';
   try {
     do {
+      void antigravity?.tick();
       let interval = 5000;
       try {
         const results = await mountOnce(values.port);
@@ -179,6 +182,7 @@ export async function mountSidebar(values) {
       if (values.watch) await delay(interval);
     } while (values.watch);
   } finally {
+    antigravity?.close();
     mountOnce.close?.();
   }
 }

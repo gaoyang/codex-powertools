@@ -116,7 +116,7 @@ test('createPageListener deduplicates per page, relays requests, and closes sock
   assert.equal(created.length, 1);
 });
 
-test('native mention menu inserts a file through Codex, preserves other entries and discards stale responses', async () => {
+for (const reverse of [true, false]) test(`native ${reverse ? 'Antigravity' : 'Codex'} menu inserts a file, preserves other entries and discards stale responses`, async () => {
   const listeners = new Map();
   const makeNode = () => ({
     children: [], attrs: new Map(),
@@ -150,8 +150,28 @@ test('native mention menu inserts a file through Codex, preserves other entries 
     }
   } } };
   const editor = { closest: () => editor, contains: el => el === editor };
-  const node = { nodeType: 3, data: '继续 @agy-demo 后面', parentElement: editor };
-  const selection = { isCollapsed: true, anchorNode: node, anchorOffset: '继续 @agy-demo'.length };
+  const prefix = reverse ? '继续 @Codex-demo' : '继续 @agy-demo';
+  const node = { nodeType: 3, data: prefix + ' 后面', parentElement: editor };
+  const selection = { isCollapsed: true, anchorNode: node, anchorOffset: prefix.length };
+  if (reverse) {
+    const text = {
+      getTextContent: () => node.data,
+      select(start, end) {
+        return { insertNodes: ([file, space]) => inserted.push([start, end, JSON.parse(file.data), space.text]) };
+      }
+    };
+    editor.__lexicalEditor = {
+      _nodes: new Map([
+        ['contextScopeItemMention', { klass: class { constructor({ data }) { this.data = data; } } }],
+        ['text', { klass: class { constructor(value) { this.text = value; } } }]
+      ]),
+      getEditorState: () => ({
+        _selection: { anchor: { key: 'message', offset: prefix.length } },
+        _nodeMap: new Map([['message', text]])
+      }),
+      update: fn => fn()
+    };
+  }
   const window = {
     getSelection: () => selection,
     addEventListener(name, fn, opts) {
@@ -162,7 +182,7 @@ test('native mention menu inserts a file through Codex, preserves other entries 
   const document = {
     activeElement: editor, body: {}, createElement: makeNode,
     querySelector(selector) {
-      assert.equal(selector, '[data-mention-list-scroll-area]');
+      assert.equal(selector, reverse ? '[data-mention-menu][role=listbox] > div:first-child' : '[data-mention-list-scroll-area]');
       return menu;
     }
   };
@@ -171,7 +191,7 @@ test('native mention menu inserts a file through Codex, preserves other entries 
     'return (' + installAgyMentions.toString() + ')')(
       window, document, class { observe() {} disconnect() {} }, fn => timers.push(fn), () => {}
     );
-  const agy = install({ locale: 'zh-CN' });
+  const agy = install({ locale: 'zh-CN' }, reverse);
   const items = [
     { id: 'c1', title: 'Other task', project: null, folder: null, modified: '2026-12-19' },
     { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: null }
@@ -179,13 +199,33 @@ test('native mention menu inserts a file through Codex, preserves other entries 
   assert.equal(listeners.size, 0);
   agy.setEnabled(true);
   let idle = agy.exchange(null);
+  if (reverse) {
+    const type = value => {
+      node.data = value + ' 后面';
+      selection.anchorOffset = value.length;
+      listeners.get('input')();
+    };
+    type('继续 @codex');
+    assert.equal(timers.length, 0);
+    assert.deepEqual(menu.children, [native]);
+    listeners.get('keydown')({ key: 'Tab', preventDefault: () => assert.fail('native Tab was intercepted') });
+    type('继续 @codex-');
+    const req = await idle;
+    assert.equal(req.id, null);
+    idle = agy.exchange({ token: req.token, items });
+    assert.equal(menu.querySelectorAll().length, 3);
+    type('继续 @codex');
+    assert.deepEqual(menu.children, [native]);
+    node.data = prefix + ' 后面';
+    selection.anchorOffset = prefix.length;
+  }
   for (const stale of [true, false]) {
     listeners.get('input')();
     const req = await idle;
     assert.equal(req.id, null);
     const detail = agy.exchange({ token: req.token, items });
     assert.equal(menu.children.length, 2);
-    assert.equal(menu.firstElementChild.attrs.get('data-mention-section-id'), 'antigravity');
+    assert.equal(menu.firstElementChild.attrs.get('data-mention-section-id'), reverse ? 'codex' : 'antigravity');
     assert.equal(menu.querySelectorAll().length, 2);
     assert.equal(menu.querySelectorAll()[0].children[1].textContent, 'demo-app');
     let prevented = false;
@@ -200,11 +240,12 @@ test('native mention menu inserts a file through Codex, preserves other entries 
       assert.equal(listeners.size, 0);
       agy.setEnabled(true);
     }
-    idle = agy.exchange({ token: chosen.token, path: '/private/ref.md' });
+    idle = agy.exchange({ token: chosen.token, path: '/private/ref.md', uri: 'file:///private/ref.md' });
     assert.equal(inserted.length, stale ? 0 : 1);
     assert.deepEqual(menu.children, [native]);
   }
-  assert.deepEqual(inserted[0], [{
+  if (reverse) assert.deepEqual(inserted[0], [3, prefix.length, { file: { absoluteUri: 'file:///private/ref.md' } }, ' ']);
+  else assert.deepEqual(inserted[0], [{
     label: 'AGY · demo-app · Fix mention', path: '/private/ref.md', fsPath: '/private/ref.md', matchType: 'file'
   }, 'native range']);
   agy.dispose();

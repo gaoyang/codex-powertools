@@ -3,6 +3,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { createAntigravityBridge } from './antigravity-cdp.mjs';
 import { createSidebarMounter } from './mount-sidebar.mjs';
 import {
   createWindowsProcessQueryClient,
@@ -176,10 +177,12 @@ export async function runDaemon(options = {}) {
   }
 
   let running = true;
+  const antigravity = createAntigravityBridge(options.home);
   const stopController = new AbortController();
   const stop = () => {
     running = false;
     stopController.abort();
+    antigravity.close();
     mountOnce.close?.();
   };
   process.once('SIGINT', stop);
@@ -198,6 +201,7 @@ export async function runDaemon(options = {}) {
 
   try {
     while (running) {
+      void antigravity.tick();
       let interval = isWin ? 1500 : 1000;
       try {
         const processes = await listProcesses();
@@ -259,6 +263,7 @@ export async function runDaemon(options = {}) {
       if (running) await delay(interval, undefined, { signal: stopController.signal }).catch(() => {});
     }
   } finally {
+    antigravity.close();
     mountOnce.close?.();
     winQueryClient?.close();
     process.removeListener('SIGINT', stop);
