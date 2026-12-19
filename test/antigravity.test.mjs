@@ -197,8 +197,18 @@ for (const reverse of [true, false]) test(`native ${reverse ? 'Antigravity' : 'C
     { id: 'c2', title: 'Fix mention', project: 'demo-app', folder: '/tmp/demo', modified: null }
   ];
   assert.equal(listeners.size, 0);
-  agy.setEnabled(true);
   let idle = agy.exchange(null);
+  if (!reverse) {
+    // Turning off @agy- must not disable the other direction's settings.
+    let saved;
+    agy.setCodexMentions(false, status => { saved = status; });
+    const request = await idle;
+    assert.equal(request.codexMentions, false);
+    idle = agy.exchange({ token: request.token, codexMentions: { available: true, enabled: false } });
+    assert.deepEqual(saved, { available: true, enabled: false });
+    assert.equal(listeners.size, 0);
+  }
+  agy.setEnabled(true);
   if (reverse) {
     const type = value => {
       node.data = value + ' 后面';

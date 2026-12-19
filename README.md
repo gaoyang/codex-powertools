@@ -137,7 +137,7 @@ npm run desktop:preview -- --offline
 - 输入缓存命中率等于缓存输入 Tokens 除以输入 Tokens。搜索和日期范围按本机记录计算，统计无法覆盖其他设备或已删除的会话。
 - 额度按日志中的限额 ID 展示最近一次带窗口数据的快照，可能已经跨过重置时间。日志不足时以空状态呈现。
 - `@agy-` 只读查询本机 `~/.gemini/antigravity/conversation_summaries.db`（需要支持 `node:sqlite` 的 Node.js）。列表只加载元数据。选中后，Powertools 优先保留最近 3 条用户请求，将最多 10 条近期消息的节选（合计约 6000 字符以内，缺少正文时使用预览）保存到 `$CODEX_HOME/agy-references/`，默认位于 `~/.codex/agy-references/`。Codex 收到的是本地 Markdown 文件引用，需能访问该路径。引用不会切换工作区或自动更新。删除草稿中的引用不会删除快照，清理文件后旧引用会失效。
-- 后台守护和 `npm run desktop` 只连接 Antigravity 默认配置目录中 `DevToolsActivePort` 公布的本机端口，并核对客户端标识。不会开启 Antigravity 的 CDP 或重启它。此方向独立于 Codex 中的「引用 Antigravity 对话」开关。
+- 后台守护和 `npm run desktop` 只连接 Antigravity 默认配置目录中 `DevToolsActivePort` 公布的本机端口，并核对客户端标识。不会开启 Antigravity 的 CDP 或重启它。在「设置 → 在 Antigravity 中引用 Codex 会话」中可单独关闭此功能。检测到可用的 CDP 端口时默认开启，端口不可用时开关关闭并置灰。重连后保留手动选择。
 - `@codex-` 通过 `node:sqlite` 只读查询 `$CODEX_HOME/state_5.sqlite` 中未归档的主会话。选中后才读取该会话在 `sessions/` 下的记录，将用户和助手消息节选保存到 `$CODEX_HOME/codex-references/`。不包含工具调用、工具返回和推理记录。删除引用不会删除本地快照。发送前可检查文件，Antigravity 需要有权读取该路径。
 
 ## 开发与调试

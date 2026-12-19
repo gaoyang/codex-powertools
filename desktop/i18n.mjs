@@ -165,6 +165,10 @@ export const MESSAGES = {
     'settings.composerEffect.previewHint': '移动鼠标试试，再悬停到发送按钮上。',
 
     'activeThreads.unread': '未读',
+    'settings.codex.title': '在 Antigravity 中引用 Codex 会话',
+    'settings.codex.desc': '在 Antigravity 中输入 @codex-，搜索并引用本机 Codex 会话。',
+    'settings.codex.unavailable': '未检测到可用的 CDP 端口。请启动 Antigravity 并开启 CDP 端口。',
+    'settings.codex.failed': '无法保存设置，请重试。',
     'settings.agy.title': '引用 Antigravity 对话',
     'settings.agy.desc': '输入 @agy- 搜索本机项目和对话。选中后将近期消息摘录保存为本地文件，并在草稿中引用。',
     'settings.activeThreads.title': '汇总活跃会话',
@@ -419,6 +423,10 @@ export const MESSAGES = {
     'settings.composerEffect.previewHint': 'Move your pointer around, then hover over the send button.',
 
     'activeThreads.unread': 'Unread',
+    'settings.codex.title': 'Reference Codex conversations in Antigravity',
+    'settings.codex.desc': 'Type @codex- in Antigravity to find and reference local Codex conversations.',
+    'settings.codex.unavailable': 'No CDP port detected. Start Antigravity and enable its CDP port.',
+    'settings.codex.failed': 'Could not save this setting. Please try again.',
     'settings.agy.title': 'Reference Antigravity conversations',
     'settings.agy.desc': 'Type @agy- to search local projects and conversations. Selecting one saves an excerpt locally and adds a file mention to your draft.',
     'settings.activeThreads.title': 'Group active threads',

@@ -163,7 +163,8 @@ export async function runDaemon(options = {}) {
     ? listWindowsCodexProcesses(winTarget, { queryClient: winQueryClient })
     : listCodexProcesses(macAppPath);
 
-  const mountOnce = await createSidebarMounter({ home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
+  const antigravity = createAntigravityBridge(options.home);
+  const mountOnce = await createSidebarMounter({ antigravity, home: options.home, app: macAppPath ?? options.app, watch: true, cache: true, updates: options.updates });
   mountOnce.warmup();
   const state = {
     ignoredPids: new Set(),
@@ -177,7 +178,6 @@ export async function runDaemon(options = {}) {
   }
 
   let running = true;
-  const antigravity = createAntigravityBridge(options.home);
   const stopController = new AbortController();
   const stop = () => {
     running = false;

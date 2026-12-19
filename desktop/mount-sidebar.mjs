@@ -47,6 +47,7 @@ export function probeSidebar(expected) {
   const upToDate = existing.generatedAt === expected.generatedAt
     && existing.currentGeneratedAt === expected.currentGeneratedAt;
   existing.syncLocale?.(expected.codexLocale);
+  existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
   return { mounted: true, visible: existing.visible(), upToDate, action, cycle: existing.syncCycle?.(expected.cycleResult) };
 }
@@ -63,7 +64,12 @@ export async function createSidebarMounter(values = {}) {
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry];
   const listen = values.watch ? createPageListener(function exchange(reply) {
     return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
-  }, async ({ token, id }) => ({ token, ...await (id === null ? readAntigravity() : antigravityReference(id, currentHome)) })) : undefined;
+  }, async ({ token, id, codexMentions }) => {
+    if (typeof codexMentions === 'boolean') {
+      return { token, codexMentions: await values.antigravity?.setEnabled(codexMentions) };
+    }
+    return { token, ...await (id === null ? readAntigravity() : antigravityReference(id, currentHome)) };
+  }) : undefined;
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
@@ -117,6 +123,7 @@ export async function createSidebarMounter(values = {}) {
         instance,
         generatedAt: report.generatedAt,
         currentGeneratedAt: currentReport.generatedAt,
+        codexMentions: values.antigravity?.snapshot(),
         cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
         codexLocale
@@ -139,6 +146,7 @@ export async function createSidebarMounter(values = {}) {
       build: buildInfo,
       agyAvailable: Boolean(listen),
       agyDetected,
+      codexMentions: values.antigravity?.snapshot(),
       cycleAvailable: Boolean(cycles),
       cycleResult: cycles?.result,
       offline: values.offline
@@ -161,8 +169,8 @@ export async function mountSidebar(values) {
     for (const r of await runOnCodexPages(values.port,installSidebar,null)) console.log(r.removed ? '已移除 Powertools' : '此页面未挂载 Powertools');
     return;
   }
-  const mountOnce = await createSidebarMounter({ ...values, cache: Boolean(values.watch) });
   const antigravity = values.watch && !values['preview-home'] ? createAntigravityBridge(values.home) : null;
+  const mountOnce = await createSidebarMounter({ ...values, antigravity, cache: Boolean(values.watch) });
   let status = '';
   try {
     do {

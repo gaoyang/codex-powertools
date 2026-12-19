@@ -10,6 +10,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   let currentReport = payload.currentReport ?? report;
   if (previous?.instance === payload.instance) {
     previous.syncLocale?.(payload.codexLocale);
+    previous.syncCodexMentions?.(payload.codexMentions);
     previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
     return { mounted: true, visible: previous.visible(), cycle: previous.syncCycle(payload.cycleResult), action };
@@ -759,6 +760,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const records = installRecords(view, mergedReport(), i18n);
   const agy = payload.agyAvailable && typeof installAgyMentions === 'function' ? installAgyMentions(i18n) : null;
   const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow,agy,payload.agyDetected);
+  appearance.syncCodexMentions(payload.codexMentions);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
   const overviewReport = () => withLiveQuota(usage === 'current' ? currentReport : report);
@@ -932,7 +934,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const ringTimer = setInterval(syncRing, 15000);
   const api = {
     agy,
-    syncCycle, syncUpdates,
+    syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
     generatedAt: report.generatedAt,

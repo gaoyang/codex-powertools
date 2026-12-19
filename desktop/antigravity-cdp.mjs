@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createPageListener, updatePage } from './cdp.mjs';
 import { installAgyMentions } from './agy-mentions.mjs';
+import { defaultHome } from './history.mjs';
 import { codexReference } from './codex-references.mjs';
 
 function activePortFile() {
@@ -62,31 +63,72 @@ function mount(instance, install) {
   return true;
 }
 
-export function createAntigravityBridge(home) {
+export function createAntigravityBridge(home = defaultHome(), {
+  discover = antigravityTargets, evaluate = updatePage, createListener = createPageListener, now = Date.now
+} = {}) {
   const instance = randomUUID();
-  const listen = createPageListener(function exchange(reply, expected) {
+  const preference = path.join(home, 'codex-references', 'enabled.json');
+  let available = false, enabled = false, closed = false, next = 0;
+  let targets = [], pending;
+  const snapshot = () => ({ available, enabled: available && enabled });
+  const listen = createListener(function exchange(reply, expected) {
     const bridge = window[Symbol.for('codex-powertools.antigravity')];
     if (bridge?.instance === expected) return bridge.exchange(reply);
-  }, async ({ token, id }) => ({ token, ...await codexReference(id, home) }), WebSocket, instance);
+  }, async ({ token, id }) => {
+    if (closed || !available || !enabled) return { token, error: true };
+    const result = await codexReference(id, home);
+    return { token, ...(closed || !available || !enabled ? { error: true } : result) };
+  }, WebSocket, instance);
   const probe = '(' + mount.toString() + ')(' + JSON.stringify(instance);
-  let pending = false, closed = false, next = 0;
+  const remove = 'window[Symbol.for("codex-powertools.antigravity")]?.dispose()';
+
+  async function syncPage({ webSocketDebuggerUrl: url }) {
+    try {
+      if (closed || !enabled) return;
+      const ready = await evaluate(url, probe + ')') ||
+        (!closed && enabled && await evaluate(url, probe + ',' + installAgyMentions.toString() + ')'));
+      if (ready && !closed && enabled) listen(url);
+      else if (ready && !enabled) await evaluate(url, remove);
+    } catch { /* One window may close while other windows remain available. */ }
+  }
+
+  async function refresh() {
+    try { targets = await discover(); } catch { targets = []; }
+    available = targets.length > 0;
+    if (closed || !available) return;
+    const wasEnabled = enabled;
+    // The daemon also runs without Codex. Keep the user's choice separate
+    // from transient port availability and read it before mounting anything.
+    try { enabled = (await readFile(preference, 'utf8')).trim() === 'true'; }
+    catch (err) { enabled = err.code === 'ENOENT'; }
+    if (enabled) await Promise.all(targets.map(syncPage));
+    else if (wasEnabled) await detach(targets);
+  }
+
+  async function detach(pages) {
+    await Promise.allSettled(pages.map(page => evaluate(page.webSocketDebuggerUrl, remove)));
+  }
+
   return {
-    async tick() {
-      if (pending || closed || Date.now() < next) return;
-      pending = true;
-      next = Date.now() + 4000;
+    snapshot,
+    tick() {
+      if (pending || closed || now() < next) return pending;
+      next = now() + 4000;
+      pending = refresh().finally(() => { pending = null; });
+      return pending;
+    },
+    async setEnabled(value) {
+      if (closed || typeof value !== 'boolean' || !available) return snapshot();
       try {
-        const targets = await antigravityTargets();
-        for (const { webSocketDebuggerUrl: url } of targets) {
-          if (closed) break;
-          try {
-            const ready = await updatePage(url, probe + ')') ||
-              (!closed && await updatePage(url, probe + ',' + installAgyMentions.toString() + ')'));
-            if (ready && !closed) listen(url);
-          } catch { /* One window may close while other windows remain available. */ }
-        }
-      } catch { /* Missing client, closed port, or navigation. Retry on the next tick. */ }
-      finally { pending = false; }
+        await mkdir(path.dirname(preference), { recursive: true, mode: 0o700 });
+        const temp = preference + '.' + randomUUID();
+        await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
+        await rename(temp, preference);
+      } catch { return { ...snapshot(), error: true }; }
+      enabled = value;
+      if (enabled) await Promise.all(targets.map(syncPage));
+      else await detach(targets);
+      return snapshot();
     },
     close() {
       closed = true;

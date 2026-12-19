@@ -267,6 +267,7 @@ button:disabled {cursor:default}
 #settings-status {display:block;margin-top:10px;font-size:12px}
 .switch {appearance:none;flex:none;width:33px;height:20px;border:1px solid var(--line);border-radius:20px;background:var(--idle);cursor:pointer;position:relative}
 .switch:before {content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .15s}
+.switch:disabled {opacity:.5;cursor:not-allowed}
 .switch:checked {background:var(--blue)}
 .switch:checked:before {transform:translateX(13px)}
 fieldset {margin:0;border:0;padding:0 18px 16px;min-width:0}
@@ -486,6 +487,9 @@ input[type=search]:focus-visible {outline:0}
     </article>
     <article class="setting">
       <div class="setting-head"><div><h2 data-i18n="settings.agy.title">引用 Antigravity 对话</h2><small data-i18n="settings.agy.desc">输入 @agy- 搜索本机项目和对话。选中后将近期消息摘录保存为本地文件，并在草稿中引用。</small></div><input id="agy-mentions" class="switch" type="checkbox" role="switch" aria-label="引用 Antigravity 对话" data-i18n-aria="settings.agy.title"></div>
+    </article>
+    <article class="setting">
+      <div class="setting-head"><div><h2 data-i18n="settings.codex.title">在 Antigravity 中引用 Codex 会话</h2><small id="codex-mentions-hint">未检测到可用的 CDP 端口。请启动 Antigravity 并开启 CDP 端口。</small></div><input id="codex-mentions" class="switch" type="checkbox" role="switch" disabled aria-label="在 Antigravity 中引用 Codex 会话" aria-describedby="codex-mentions-hint" data-i18n-aria="settings.codex.title"></div>
     </article>
     <article class="setting" id="sidebar-options">
       <div class="setting-head"><div><h2 data-i18n="settings.sidebar.title">侧栏会话动效</h2><small data-i18n="settings.sidebar.desc">为侧栏中正在工作的会话显示动效。</small></div><input class="switch" type="checkbox" role="switch" aria-label="侧栏会话动效" data-i18n-aria="settings.sidebar.title"></div>

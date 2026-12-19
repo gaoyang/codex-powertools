@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { antigravityTargets } from '../desktop/antigravity-cdp.mjs';
+import { antigravityTargets, createAntigravityBridge } from '../desktop/antigravity-cdp.mjs';
 import { codexReference } from '../desktop/codex-references.mjs';
 
 async function temp(t) {
@@ -83,4 +83,47 @@ test('Codex references expose metadata on demand, filter private events and reje
   await writeFile(outside, JSON.stringify(meta) + '\n' + JSON.stringify(msg('user', 'private')));
   db.prepare('UPDATE threads SET rollout_path=?').run(outside);
   assert.deepEqual(await codexReference(id, home), { error: true });
+});
+
+test('reverse mentions require live CDP and remember manual choices without Codex running', async t => {
+  const home = await temp(t);
+  let connected = false, time = 0, mounts = 0, removals = 0;
+  const deps = {
+    now: () => time += 5000,
+    discover: async () => {
+      if (!connected) throw Error('port closed');
+      return [{ webSocketDebuggerUrl: 'ws://example' }];
+    },
+    evaluate: async (url, expression) => {
+      assert.equal(url, 'ws://example');
+      if (expression.endsWith('?.dispose()')) removals++;
+      return true;
+    },
+    createListener: () => Object.assign(() => { mounts++; }, { close() {} })
+  };
+  let bridge = createAntigravityBridge(home, deps);
+  await bridge.tick();
+  assert.deepEqual(bridge.snapshot(), { available: false, enabled: false });
+  await bridge.setEnabled(true);
+  assert.equal(mounts, 0);
+  connected = true;
+  await bridge.tick();
+  assert.deepEqual(bridge.snapshot(), { available: true, enabled: true });
+  assert.equal(mounts, 1);
+  assert.deepEqual(await bridge.setEnabled(false), { available: true, enabled: false });
+  assert.equal(removals, 1);
+  bridge.close();
+  bridge = createAntigravityBridge(home, deps);
+  await bridge.tick();
+  assert.deepEqual(bridge.snapshot(), { available: true, enabled: false });
+  assert.equal(mounts, 1);
+  await bridge.setEnabled(true);
+  assert.equal(mounts, 2);
+  connected = false;
+  await bridge.tick();
+  assert.deepEqual(bridge.snapshot(), { available: false, enabled: false });
+  connected = true;
+  await bridge.tick();
+  assert.deepEqual(bridge.snapshot(), { available: true, enabled: true });
+  bridge.close();
 });

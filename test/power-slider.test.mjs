@@ -1198,3 +1198,40 @@ test('Antigravity toggle follows detection until explicitly changed and survives
   app.dispose();
   mount(false, true).dispose();
 });
+
+test('reverse switch follows CDP availability and explains how to enable it', t => {
+  const { doc, view } = composerEnv(t);
+  const toggle = doc.createElement('input');
+  const hint = doc.createElement('small');
+  toggle.setAttribute('id', 'codex-mentions');
+  hint.setAttribute('id', 'codex-mentions-hint');
+  view.append(toggle);
+  view.append(hint);
+  let saved;
+  const agy = {
+    setEnabled() {},
+    setCodexMentions(enabled, done) {
+      saved = enabled;
+      done({ available: true, enabled });
+    }
+  };
+  const app = installAppearance(view, '', {}, null, null, null, '', null, {}, null, agy);
+  app.attach();
+  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.checked, false);
+  assert.match(hint.textContent, /开启 CDP 端口/);
+  app.syncCodexMentions({ available: true, enabled: true });
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, true);
+  assert.match(hint.textContent, /@codex-/);
+  toggle.checked = false;
+  toggle.onchange();
+  assert.equal(saved, false);
+  app.repaint();
+  assert.equal(toggle.checked, false);
+  app.syncCodexMentions({ available: false, enabled: true });
+  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.checked, false);
+  assert.match(hint.textContent, /开启 CDP 端口/);
+  app.dispose();
+});

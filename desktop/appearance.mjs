@@ -385,6 +385,31 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     agyToggle.disabled = !agy;
     agyToggle.onchange = e => save('agyMentions', e.target.checked);
   }
+  const codexToggle = view.querySelector('#codex-mentions');
+  const codexHint = view.querySelector('#codex-mentions-hint');
+  let codexStatus, savingCodex = false;
+  function syncCodexMentions(status) {
+    if (!codexToggle) return;
+    codexStatus = status;
+    const available = Boolean(agy && status?.available);
+    codexToggle.disabled = !available || savingCodex;
+    if (!savingCodex || !available) codexToggle.checked = available && status.enabled;
+    codexHint.textContent = available
+      ? tr('settings.codex.desc', '在 Antigravity 中输入 @codex-，搜索并引用本机 Codex 会话。')
+      : tr('settings.codex.unavailable', '未检测到可用的 CDP 端口。请启动 Antigravity 并开启 CDP 端口。');
+  }
+  if (codexToggle) codexToggle.onchange = () => {
+    if (codexToggle.disabled) return;
+    savingCodex = true;
+    codexToggle.disabled = true;
+    agy.setCodexMentions(codexToggle.checked, result => {
+      savingCodex = false;
+      if (result?.error) {
+        view.querySelector('#settings-status').textContent = tr('settings.codex.failed', '无法保存设置，请重试。');
+      }
+      syncCodexMentions(result?.error ? codexStatus : result);
+    });
+  };
   const threadToggle = view.querySelector('#active-threads');
   if (threadToggle) threadToggle.onchange = e => save('activeThreads', e.target.checked);
   const group = document.createElement('div');
@@ -700,6 +725,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const agyEnabled = settings.agyMentions ?? agyDetected;
     if (agyToggle) agyToggle.checked = Boolean(agy && agyEnabled);
     agy?.setEnabled(agyEnabled);
+    syncCodexMentions(codexStatus);
     if (threadToggle) threadToggle.checked = settings.activeThreads;
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
@@ -906,5 +932,5 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     window.addEventListener('storage',storage);
     attached = true;
   }
-  return { attach, sync, repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
+  return { attach, sync, syncCodexMentions, repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

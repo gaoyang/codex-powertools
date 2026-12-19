@@ -27,6 +27,7 @@ export function installAgyMentions(i18n, reverse = false) {
   section.append(style);
   let current, items, selected, waiting, pending, timer, composing;
   let rows = [], active;
+  let settingRequest;
 
   function mention() {
     const selection = window.getSelection();
@@ -230,13 +231,35 @@ export function installAgyMentions(i18n, reverse = false) {
   }
   return {
     setEnabled,
+    // This transport stays open when the independent @agy- toggle is off.
+    setCodexMentions(value, done) {
+      const request = { token: crypto.randomUUID(), codexMentions: value };
+      const timeout = setTimeout(() => {
+        if (settingRequest?.request === request) {
+          settingRequest = null;
+          done({ error: true });
+        }
+      }, 8000);
+      settingRequest = { request, done, timeout };
+      if (pending) {
+        pending(request);
+        pending = null;
+      }
+    },
     exchange(reply) {
-      if (reply) receive(reply);
+      if (reply && reply.token === settingRequest?.request.token) {
+        const { timeout, done } = settingRequest;
+        settingRequest = null;
+        clearTimeout(timeout);
+        done(reply.codexMentions);
+      } else if (reply) receive(reply);
+      if (settingRequest) return settingRequest.request;
       if (waiting) return waiting;
       return new Promise(resolve => { pending?.(null); pending = resolve; });
     },
     dispose() {
       setEnabled(false);
+      clearTimeout(settingRequest?.timeout);
       pending?.(null);
     }
   };
