@@ -90,10 +90,10 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 
 ### Option 2: Manual Terminal Setup (macOS / Windows Background Daemon)
 
-Clone the repository at the latest stable release tag (currently `v0.6.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
+Clone the repository at the latest stable release tag (currently `v0.7.0`; check [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) to a permanent location and run setup once to register the background daemon (`LaunchAgent` on macOS, or user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` autostart + hidden supervisor on Windows; no admin rights and no `npm install` needed):
 
 ```sh
-git clone --branch v0.6.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.7.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
