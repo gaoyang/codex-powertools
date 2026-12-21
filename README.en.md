@@ -2,7 +2,7 @@
 
 # Codex Powertools
 
-**Local usage dashboard and visual effects for the Codex desktop app**
+**Local usage dashboard, workflow enhancements, and visual effects for the Codex desktop app**
 
 [![Latest release](https://img.shields.io/github/v/release/gaoyang/codex-powertools)](https://github.com/gaoyang/codex-powertools/releases/latest) [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853D)](package.json) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -16,16 +16,26 @@
 
 **Codex Powertools** uses only the Node.js standard library (zero third-party dependencies) and mounts lightly into the Codex desktop app over local loopback CDP (`127.0.0.1`) without uploading any data:
 
-- **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, 31-day request history, and 5-hour / weekly quota snapshots (with an optional toggle to automatically start the next 5-hour window after reset).
-- **Group active threads** shows shortcuts below Powertools for loaded sidebar threads that are unread, working or waiting for input or approval. A badge shows the requested action. Completed threads stay in the group with a dot until read. This is on by default and can be disabled in Settings.
-- **Reference Antigravity conversations** is on by default when Powertools detects an installed Antigravity client at startup. Your choice in Settings takes precedence. Type `@agy-` in the Codex composer. Filter the Antigravity section of the native @ menu by project or title. Click a result or use the arrows and `Enter` or `Tab` to insert an undoable file mention. Press `Esc` to cancel. Open the matching project and add a request such as “Read this excerpt and continue the task.”
-- **Reference Codex conversations in Antigravity** when the desktop client already has CDP enabled. Type `@codex-` or `@codex-keyword` to filter by project or title. Click a result or use the arrow keys and `Enter` / `Tab` to insert a native file mention.
-- **Composer & Sidebar Beam**: Animated border glow on the composer and active sidebar threads while Codex is working, with built-in palettes, custom color stops, and independent speed controls.
-- **Pixel Tide**: An optional composer effect with cursor-following pixels that flow into the send button. Preview composer effects interactively in Appearance Settings.
-- **Terminal Buddy**: A pixel companion walks along the top edge of the idle composer, takes a little roadster for a spin, then hops out to wave and nap.
-- **Power Slider Particle Effects**: Gradient halo and particle animations on the model picker slider that respond to reasoning effort tiers and fast mode.
-- **Software updates**: Powertools checks for updates when Codex starts and shows a notification in the upper-right corner when a release is available. Hover over **New** next to Powertools in the sidebar to see the version, then click to update. You’ll be asked to confirm if Codex needs to restart.
-- **Bilingual UI**: Supports English and Simplified Chinese, and follows language changes in Codex immediately in Auto mode.
+### Usage & Quota
+
+- **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, and 31-day request history (filterable by model, thread, and cache drops), with support for current weekly quota and custom date ranges.
+- **Quota Snapshots & Auto-Cycle**: View 5-hour and weekly quota snapshots in one place, with an optional toggle to automatically start the next 5-hour window after reset.
+- **Enhanced Sidebar Usage Ring**: Color-codes the native sidebar usage ring by remaining allowance, displays the lower remaining percentage in the center, and shows reset countdowns on hover or click.
+
+### Workflow & Cross-Client
+
+- **Group Active Threads**: Surfaces loaded sidebar threads that are working, waiting for input/approval (with action badges), or unread (with a dot indicator) directly below Powertools for one-click jumping. On by default and toggleable in Settings.
+- **Cross-Client Conversation References**: Share local conversation excerpts both ways between Codex and Antigravity—type `@agy-` in Codex to reference Antigravity conversations, or `@codex-` in a CDP-enabled Antigravity client to reference Codex threads (see [Cross-Client Conversation References](#cross-client-conversation-references)).
+
+### Visual & Composer Effects
+
+- **Composer Effects**: Animated border beam while Codex is working (built-in palettes, custom color stops, and speed control); while idle, choose between **Pixel Tide** (cursor-following pixels that flow into the send button, supporting both Codex and ChatGPT mode composers) and **Terminal Buddy** (a resizable pixel companion that walks the top edge, drives a little roadster, waves, and naps), with interactive previews in Settings.
+- **Sidebar & Power Slider Effects**: Highlight active sidebar threads with selectable beam styles (bottom sweep, inner pulse, outer halo pulse) that can sync with the composer palette, plus gradient halo and particle animations on the model picker slider that react to reasoning effort tiers and fast mode.
+
+### Everyday Experience
+
+- **Software Updates**: Checks for releases on Codex launch with signature verification and automatic rollback on failure. Shows a top-right notification and a **New** badge beside Powertools in the sidebar—hover to view the version and click to update (supports background auto-download; asks for confirmation if Codex needs to restart).
+- **Bilingual UI**: Supports English and Simplified Chinese, following live language changes in Codex in Auto mode or via manual selection.
 
 Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools).
 
@@ -33,11 +43,13 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ### Overview Dashboard
 
-![Overview Dashboard](docs/assets/overview.png)
+![Overview Dashboard](docs/assets/en/overview.png)
 
 ### Composer Effects
 
-| Beam | Pixel Tide |
+Shows a glowing border beam while working; while idle, switch between **Pixel Tide** and the resizable **Terminal Buddy**, both previewable directly in Settings.
+
+| Beam (While working) | Pixel Tide (While idle) |
 | :---: | :---: |
 | <img src="docs/assets/textbox.gif" alt="Composer beam" width="400" /> | <img src="docs/assets/pixel-tide.gif" alt="Pixel Tide follows the cursor and flows into the send button" width="400" /> |
 
@@ -47,19 +59,28 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
   <img src="docs/assets/slider.gif" alt="Model Picker Power Slider" width="560" />
 </p>
 
-### Appearance & Language Settings
+### Settings Panel
 
-![Settings Panel](docs/assets/settings.png)
+Configure interface language, working and idle composer effects, active thread grouping, cross-client conversation references, sidebar and power slider effects, and software updates.
 
-### Sidebar Entry
+![Settings Panel](docs/assets/en/settings.png)
 
-Click **Powertools** below **More** in the new sidebar. Click again or press `Esc` to return to your workspace. The older narrow sidebar still uses the dashboard icon on the left.
+### Sidebar Entry & Usage Ring
 
-The native usage ring at the bottom of the sidebar shows the lower of the 5-hour and weekly percentages remaining. Hover or click to see the reset countdown for each limit.
+- **Entry**: Click **Powertools** below **More** in the new sidebar to open the dashboard; click again or press `Esc` to return to your workspace (the older narrow sidebar still uses the dashboard icon on the left). A **New** badge appears on the right when an update is available.
+- **Active threads**: When **Group active threads** is enabled, working, pending, and unread threads appear right below Powertools for quick switching.
+- **Usage ring**: The native usage ring at the bottom of the sidebar color-codes both limits, shows the lower of the 5-hour and weekly percentages remaining in the center, and reveals each reset countdown on hover or click.
 
 <p align="center">
-  <img src="docs/assets/entry.png" alt="Sidebar Entry" width="280" />
+  <img src="docs/assets/en/entry.png" alt="Sidebar Entry" width="280" />
 </p>
+
+## Cross-Client Conversation References
+
+Powertools lets you pull read-only local conversation excerpts between Codex and Antigravity to continue work across tools:
+
+- **Reference Antigravity conversations in Codex (`@agy-`)**: On by default when Powertools detects an installed Antigravity client at startup, and toggleable under **Settings → Reference Antigravity conversations** (your manual choice takes precedence). Type `@agy-` in the Codex composer to open the Antigravity section of the native `@` menu, filter by project or title, and click or press `Enter` / `Tab` to insert an undoable local file mention (`Esc` to cancel). Open the matching project and add a prompt such as “Read this excerpt and continue the task.”
+- **Reference Codex conversations in Antigravity (`@codex-`)**: Automatically available when the Antigravity desktop client already has CDP enabled, with its own toggle under **Settings → Reference Codex conversations in Antigravity**. Type `@codex-` or `@codex-keyword` to filter by project or title, then click or use the arrow keys with `Enter` / `Tab` to insert a native file mention.
 
 ## Quick Start
 
@@ -129,14 +150,19 @@ To try the UI without affecting your daily profile, run an isolated test window 
 npm run desktop:preview -- --offline
 ```
 
-Offline preview runs a local mock server that returns fixed test replies. You can click Skip on onboarding and confirm opening ChatGPT. Inside Codex, click the dashboard icon in the left sidebar and open Settings to customize the composer beam, sidebar thread beam, and power slider effects. To use OpenAI models, run `npm run desktop:preview` and sign in.
+Offline preview runs a local mock server that returns fixed test replies. You can click Skip on onboarding and confirm opening ChatGPT. Inside Codex, click **Powertools** below **More** in the sidebar (or the dashboard icon in the older narrow sidebar) and open **Settings** to try the composer beam, Pixel Tide, Terminal Buddy, sidebar thread effects, and power slider effects. To use OpenAI models, run `npm run desktop:preview` and sign in.
 
 ## Data Methodology
+
+**Usage & Quota**
 
 - Scans `sessions`, `archived_sessions`, and `session_index.jsonl` inside the Codex data directory in read-only mode. Compressed `.jsonl.zst` history requires Node.js with Zstd support (22.15+ or 24+). Use `--home DIR` to override the data directory. Parsed files are cached and re-read only when modified.
 - Modern per-turn records are deduplicated by session and response ID. Legacy logs use positive cumulative deltas; legacy branch snapshots that inherit parent totals are skipped with a notice, so actual usage for some older branches may be higher.
 - Input cache hit rate equals cached input tokens divided by total input tokens. Search and date filters reflect local logs only and cannot cover other devices or deleted sessions.
 - Quota displays the latest sampled window per rate-limit ID from local logs (which may already have passed its reset time), or an empty state when no samples exist.
+
+**Cross-Client Conversation References**
+
 - `@agy-` reads metadata from `~/.gemini/antigravity/conversation_summaries.db` in read-only mode (requires Node.js with `node:sqlite`). Selecting a conversation saves a Markdown snapshot of up to 10 recent messages, prioritizing the last three user requests (about 6,000 characters total, falling back to the preview) under `$CODEX_HOME/agy-references/`, normally `~/.codex/agy-references/`. Codex needs access to this local file. References do not switch workspaces or refresh automatically. Removing a mention leaves the snapshot on disk. Deleting the file breaks existing references.
 - The daemon and `npm run desktop` only connect to the loopback port advertised in the default Antigravity profile’s `DevToolsActivePort` after checking the client identity. They never turn on Antigravity CDP or restart it. The separate “Reference Codex conversations in Antigravity” switch in Settings defaults to on when CDP is available. It turns off and is disabled while disconnected. Reconnecting preserves your manual choice.
 - `@codex-` uses `node:sqlite` to list unarchived main threads from `$CODEX_HOME/state_5.sqlite` in read-only mode. Selecting a thread reads its rollout under `sessions/` and saves a user and assistant excerpt under `$CODEX_HOME/codex-references/`. Tool calls, tool results and reasoning records are excluded. Removing the mention leaves the local snapshot on disk. Review it before sending and make sure Antigravity can access the file.
@@ -175,7 +201,7 @@ Total local usage aggregates daily Codex logs together with still-present tempor
 npm test
 ```
 
-Tests run against fixture data in temporary directories covering per-turn and cumulative usage, branch/archive deduplication, malformed log lines, local date boundaries, search scope, cache hot-reloading, lightweight CDP liveness probing, multi-port fallback, stable Node path resolution, Antigravity index lookup and `@agy-` mention bridging, and daemon / LaunchAgent configuration generation.
+Tests run against fixture data in temporary directories covering per-turn and cumulative usage, branch/archive deduplication, malformed log lines, local date boundaries and custom periods, search scope, cache hot-reloading, lightweight CDP liveness probing and multi-port fallback, sidebar usage ring and 5-hour quota auto-cycle, Terminal Buddy and power slider effects, live bilingual i18n switching, software update verification and rollback, cross-client `@agy-` / `@codex-` conversation references, and macOS LaunchAgent / Windows daemon configuration generation.
 
 ## License
 
