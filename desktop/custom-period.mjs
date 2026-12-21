@@ -1,4 +1,38 @@
-// Bundled into the renderer, so custom dates can use historical totals without a new scan.
+// Bundled into the renderer, so preset and custom dates can use historical totals without a new scan.
+export function presetDateRange(period, generatedAt, dailyUsage = []) {
+  const localDate = d => [
+    String(d.getFullYear()).padStart(4, '0'),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0')
+  ].join('-');
+  const endDay = new Date(generatedAt);
+  const end = localDate(endDay);
+  if (period === 'last7' || period === 'last30') {
+    const startDay = new Date(endDay);
+    startDay.setDate(startDay.getDate() - (period === 'last7' ? 6 : 29));
+    return [localDate(startDay), end];
+  }
+  if (period === 'last6m' || period === 'last1y') {
+    const months = period === 'last6m' ? 6 : 12;
+    const totalMonths = endDay.getFullYear() * 12 + endDay.getMonth() - months;
+    const year = Math.floor(totalMonths / 12);
+    const month = ((totalMonths % 12) + 12) % 12;
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    const startDay = new Date(year, month, Math.min(endDay.getDate(), lastDay));
+    startDay.setDate(startDay.getDate() + 1);
+    return [localDate(startDay), end];
+  }
+  if (period === 'all') {
+    let earliest = Infinity;
+    for (const day of dailyUsage) {
+      if (Number.isFinite(day?.start) && day.start < earliest) earliest = day.start;
+    }
+    const start = Number.isFinite(earliest) ? localDate(new Date(earliest)) : end;
+    return [start <= end ? start : end, end];
+  }
+  return null;
+}
+
 export function customPeriod(dailyUsage, from, to) {
   const start = new Date(from + 'T00:00:00');
   const count = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86_400_000 + 1;

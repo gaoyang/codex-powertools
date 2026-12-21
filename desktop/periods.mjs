@@ -44,8 +44,6 @@ export function activityReport(now, weeklyResetMs) {
   midnight.setHours(0, 0, 0, 0);
   const boundary = (day, hour = 0) => new Date(now.getFullYear(), now.getMonth(), day, hour).getTime();
   const date = now.getDate();
-  const monday = date - (now.getDay() + 6) % 7;
-  const monthDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   function period(edges) {
     return { cells: edges.slice(1).map((end, i) => ({ start: edges[i], end, ...counts() })),
       ...rangeCounts() };
@@ -57,9 +55,7 @@ export function activityReport(now, weeklyResetMs) {
   }
   const periods = {
     today: tenMinutes(+midnight, boundary(date + 1)),
-    rolling: tenMinutes(snapshot - 1440 * minute, snapshot),
-    week: period(Array.from({ length: 169 }, (_, i) => boundary(monday + Math.floor(i / 24), i % 24))),
-    month: period(Array.from({ length: monthDays + 1 }, (_, i) => boundary(1 + i)))
+    rolling: tenMinutes(snapshot - 1440 * minute, snapshot)
   };
   const weekMs = 7 * 1440 * minute;
   if (weeklyResetMs > snapshot && weeklyResetMs - weekMs <= snapshot) {
@@ -86,7 +82,7 @@ export function activityReport(now, weeklyResetMs) {
   function serialize() {
     return Object.fromEntries(Object.entries(periods).map(([id, range]) => {
       const modelStats = ranked(range.models);
-      return [id, { ...(id === 'month' ? { stepDays:1 } : {}), cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
+      return [id, { cells:range.cells, totals:range.totals, models:modelStats.map(([name,s]) => [name,s.tokens]),
         modelStats, projects:rankedProjects(range.projects) }];
     }));
   }

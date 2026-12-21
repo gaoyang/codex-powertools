@@ -1,5 +1,5 @@
 // All injected functions are bundled from this repository by the local launcher.
-export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry) {
+export function installSidebar(payload, installRecords, installAppearance, mountComposer, createProgram, customPeriod, presetDateRange, installI18n, installLiveQuota, mountParticles, mountBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry) {
   const key = Symbol.for('codex-powertools.sidebar');
   const previous = window[key];
   if (!payload) {
@@ -377,17 +377,20 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     const peak = Math.max(1, ...cells.map(c => c.tokens));
     renderedColumns = columns;
     const english = i18n.locale === 'en';
+    const crossYear = new Date(start).getFullYear() !== new Date(Math.max(start, end - 1)).getFullYear();
     const tooltipTime = english ? value => i18n.formatNumericDate(value, 'minute') : new Intl.DateTimeFormat(i18n.intlLocale, {
+      ...(crossYear && { year:'numeric' }),
       month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
     }).format;
     const { showDate, showTime } = heatRange;
     const tickFormat = english && showDate
       ? value => i18n.formatNumericDate(value, showTime ? 'minute' : 'day')
       : new Intl.DateTimeFormat(i18n.intlLocale, {
+        ...(showDate && crossYear && { year:'numeric' }),
         ...(showDate && { month:'numeric', day:'numeric' }),
         ...(showTime && { hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
       }).format;
-    const tickColumns = showDate && showTime ? 6 : 3;
+    const tickColumns = showDate && showTime ? 6 : showDate && crossYear ? 4 : 3;
     let lastTick;
     cells.forEach((c, i) => {
       const button = add(calendar, 'button', '');
@@ -548,20 +551,17 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   function render() {
     const { periods, days, generatedAt, quota, activityEvents } = overviewReport();
     quotaOption.hidden = !periods.quotaWeek;
-    const selectedPeriod = $('#period').value;
-    if (!['custom', 'last30'].includes(selectedPeriod) && !periods[selectedPeriod]) $('#period').value = 'week';
-    const period = $('#period').value;
+    let period = $('#period').value;
+    let dateRange = period === 'custom' ? customRange : presetDateRange(period, generatedAt, days);
+    if (!dateRange && !periods[period]) {
+      period = 'last30';
+      $('#period').value = period;
+      dateRange = presetDateRange(period, generatedAt, days);
+    }
     const custom = period === 'custom';
     dateTrigger.hidden = !custom;
     $('#dates').hidden = custom;
     if (!custom) closeDatePicker();
-    let dateRange = custom ? customRange : null;
-    if (period === 'last30') {
-      const endDay = new Date(generatedAt);
-      const startDay = new Date(endDay);
-      startDay.setDate(startDay.getDate() - 29);
-      dateRange = [localDate(startDay), localDate(endDay)];
-    }
     const { cells, totals, models, projects, modelStats } = dateRange
       ? customPeriod(days, ...dateRange) : periods[period];
     const start = cells[0].start, end = cells.at(-1).end;
@@ -588,10 +588,10 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     }), series.map(rate), 'M19 8a8 8 0 0 0-13-2L3 9m0-5v5h5 M5 16a8 8 0 0 0 13 2l3-3m0 5v-5h-5', 'var(--mint)');
     // Historical ranges end at midnight (exclusive); include records at the snapshot itself.
     const heatEnd = period === 'rolling' ? snapshot + 1 : Math.min(end, snapshot + 1);
-    // Custom dates are inclusive calendar days, even across daylight-saving changes.
-    const customDays = custom ? (Date.parse(customRange[1]) - Date.parse(customRange[0])) / 86400000 + 1 : 0;
-    const showDate = custom ? customDays >= 2 : period !== 'today' && period !== 'rolling';
-    const showTime = custom ? customDays < 7 : !showDate;
+    // Calendar date ranges are inclusive local days, even across daylight-saving changes.
+    const rangeDays = dateRange ? (Date.parse(dateRange[1]) - Date.parse(dateRange[0])) / 86400000 + 1 : 0;
+    const showDate = dateRange ? rangeDays >= 2 : period !== 'today' && period !== 'rolling';
+    const showTime = dateRange ? rangeDays < 7 : !showDate;
     heatRange = { start, end:heatEnd, events:activityEvents, showDate, showTime };
     renderCalendar(availableColumns());
     const list = $('#models .items');
