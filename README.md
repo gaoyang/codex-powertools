@@ -47,7 +47,7 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ### 用量与额度
 
-- **用量看板**：查看本机 Token 用量、输入缓存命中率、分时活动热力图、模型与项目分布，以及近 31 天请求明细（支持按模型、会话和「缓存骤降」筛选）；支持按「本轮周额度」与自定义日期范围统计。
+- **用量看板**：查看本机 Token 用量、输入缓存命中率、分时活动热力图、模型与项目分布，以及近 31 天请求明细（支持按模型、会话和「缓存骤降」筛选）；概览默认显示近 30 天，也可选择近 7 天、近半年、近一年、全部、本轮周额度或自定义日期范围。
 - **额度快照与自动续期**：集中展示 5 小时 / 每周额度快照，并提供可选的「自动开启下一轮 5 小时额度」开关。
 - **侧栏用量圆环增强**：为侧栏底部的官方用量圆环按剩余比例着色，中心显示 5 小时与每周额度中较低的剩余百分比，悬停或点击即可查看各自重置倒计时。
 
@@ -120,12 +120,12 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ## 手动在终端安装
 
-按最新正式稳定版本标签（当前为 `v0.7.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
+按最新正式稳定版本标签（当前为 `v0.7.1`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
 
 **安装：**
 
 ```sh
-git clone --branch v0.7.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.7.1 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
