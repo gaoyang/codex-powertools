@@ -204,7 +204,7 @@ export const MESSAGES = {
     'settings.palette.custom': '自定义',
 
     'settings.powerSlider.title': '滑动块粒子动效',
-    'settings.powerSlider.desc': '为模型选择器的滑动块启用渐变光晕与粒子动效。',
+    'settings.powerSlider.desc': '拖动滑块时显示粒子和回弹效果，模型名称随推理强度变色。',
     'settings.powerSlider.sampleAria': '滑动块粒子动效示例',
     'settings.powerSlider.effortAria': '推理强度示例',
     'settings.powerSlider.tier0': '低',
@@ -464,7 +464,7 @@ export const MESSAGES = {
     'settings.palette.custom': 'Custom',
 
     'settings.powerSlider.title': 'Power slider particle effects',
-    'settings.powerSlider.desc': 'Enable gradient halo and particle effects on the model picker slider.',
+    'settings.powerSlider.desc': 'Add particles and spring motion to the slider and tint the model name by reasoning effort.',
     'settings.powerSlider.sampleAria': 'Power slider particle preview',
     'settings.powerSlider.effortAria': 'Reasoning effort preview',
     'settings.powerSlider.tier0': 'Low',

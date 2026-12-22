@@ -292,6 +292,50 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     };
   }
 
+  function sliderModelLabel(thumb) {
+    const menu = thumb.closest('[role="menu"]');
+    const label = menu?.querySelector('[data-model-picker-view-toggle] [data-model-selection-label]');
+    return label?.querySelector('.truncate') ?? label;
+  }
+
+  function mountSliderFeedback(thumb, label) {
+    const ripple = document.createElement('span');
+    ripple.className = 'cpt-power-ripple';
+    ripple.setAttribute('aria-hidden', 'true');
+    thumb.append(ripple);
+    let pulse, shine, previous;
+    function clear() {
+      pulse?.cancel();
+      shine?.cancel();
+      previous = undefined;
+      label?.removeAttribute('data-cpt-power-name');
+      for (const key of ['start', 'end', 'glow']) label?.style.removeProperty('--cpt-name-' + key);
+    }
+    function update(stops, ratio, disabled, reduced) {
+      if (disabled) return clear();
+      if (label) {
+        label.setAttribute('data-cpt-power-name', '');
+        label.style.setProperty('--cpt-name-start', stops[0]);
+        label.style.setProperty('--cpt-name-end', stops[3]);
+        label.style.setProperty('--cpt-name-glow', Math.round(32 * ratio ** 2) + '%');
+      }
+      const changed = previous !== undefined && previous !== ratio;
+      previous = ratio;
+      if (!changed && !reduced) return;
+      pulse?.cancel();
+      shine?.cancel();
+      if (reduced) return;
+      pulse = ripple.animate?.([
+        { scale: '0.93', opacity: 0.85 },
+        { scale: String(1.35 + 0.25 * ratio), opacity: 0 }
+      ], { duration: 340, easing: 'ease-out' });
+      shine = label?.animate?.([
+        { backgroundPosition: '100% 50%' }, { backgroundPosition: '0% 50%' }
+      ], { duration: 540, easing: 'ease-in-out' });
+    }
+    return { update, dispose() { clear(); ripple.remove(); } };
+  }
+
   const sliderThumbSelector = '[data-model-picker-power-slider] [class^="ThumbScale-"]';
   function syncSliders(includeViewSample = false) {
     syncPowerSliderGuard();
@@ -304,8 +348,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (includeViewSample) {
       for (const thumb of view.querySelectorAll(sliderThumbSelector)) activeThumbs.add(thumb);
     }
-    for (const [thumb, { clip, cleanup }] of sliders) {
-      if (!activeThumbs.has(thumb) || !clip.isConnected) { cleanup(); sliders.delete(thumb); }
+    for (const [thumb, { clip, label, cleanup }] of sliders) {
+      if (!activeThumbs.has(thumb) || !clip.isConnected || label !== sliderModelLabel(thumb)) {
+        cleanup();
+        sliders.delete(thumb);
+      }
     }
     for (const thumb of activeThumbs) {
       if (sliders.has(thumb)) continue;
@@ -327,6 +374,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       clip.append(surface);
 
       root.setAttribute('data-cpt-power-slider', '');
+      const label = sliderModelLabel(thumb);
+      const feedback = mountSliderFeedback(thumb, label);
       const detachFill = mountSliderFill(root, thumb, range, clip, surface);
 
       const animA = typeof particlesA.animate === 'function'
@@ -356,6 +405,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         lastSig = sig;
         const stops = sampleRamp(fast ? sliderRamps.fast : sliderRamps.normal, ratio);
         for (let i = 0; i < 4; ++i) root.style.setProperty('--cpt-power-c' + i, stops[i]);
+        feedback.update(stops, ratio, disabled, reduced);
         const p1 = Math.min(1, 0.42 + ratio * 0.56 + (fast ? 0.14 : 0));
         const p2 = Math.min(1, 0.20 + ratio * 0.76 + (fast ? 0.18 : 0));
         const haloAlpha = fast
@@ -385,6 +435,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       reduceMedia?.addEventListener?.('change', syncState);
 
       const cleanup = () => {
+        feedback.dispose();
         detachFill();
         stateObserver.disconnect();
         reduceMedia?.removeEventListener?.('change', syncState);
@@ -397,7 +448,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
           root.style.removeProperty(prop);
         }
       };
-      sliders.set(thumb, { clip, cleanup });
+      sliders.set(thumb, { clip, label, cleanup });
     }
   }
   const agyToggle = view.querySelector('#agy-mentions');

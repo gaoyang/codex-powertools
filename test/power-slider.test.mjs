@@ -110,6 +110,10 @@ function createMockEnv() {
         return this.tagName === 'BUTTON' && [...sel.matchAll(/\[([^=]+)="([^"]+)"\]/g)]
           .some(([,name,value]) => this.getAttribute(name) === value);
       }
+      if (sel === '[role="menu"]') return this.getAttribute('role') === 'menu';
+      if (sel === '[data-model-picker-view-toggle] [data-model-selection-label]') {
+        return this.hasAttribute('data-model-selection-label') && !!this.closest('[data-model-picker-view-toggle]');
+      }
       if (sel === '[data-model-picker-power-slider]') return this.hasAttribute('data-model-picker-power-slider');
       if (sel === '[data-fast-mode]') return this.hasAttribute('data-fast-mode');
       if (sel === '[role="slider"], [class^="ThumbInput-"]') {
@@ -230,9 +234,10 @@ function createMockEnv() {
 }
 
 function composerEnv(t) {
-  const { doc, view } = createMockEnv();
+  const { doc, view, MockMutationObserver, observers } = createMockEnv();
   const globals = {
     document: doc,
+    MutationObserver: MockMutationObserver,
     window: { addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: () => '{"powerSlider":false,"composerEffectEnabled":true}' },
     CSSStyleSheet: class { replaceSync() {} },
@@ -246,7 +251,7 @@ function composerEnv(t) {
     });
     Object.defineProperty(globalThis, key, { value, configurable: true });
   }
-  return { doc, view };
+  return { doc, view, observers };
 }
 
 test('ChatGPT switches between pixels and beam independently of a running Codex thread', t => {
@@ -602,6 +607,55 @@ test('overview settings contain the composer effect selector and effect previews
   assert.match(html, /id="power-slider-sample"[^>]*data-model-picker-power-slider[\s\S]*?class="Track-sample"[\s\S]*?class="Range-sample"[\s\S]*?class="ThumbScale-sample"[\s\S]*?class="ThumbInput-sample"[\s\S]*?id="power-slider-fast"/);
   assert.match(html, /id="sidebar-sample" class="sample sample-thread"><span class="sample-thread-title"[^>]*>优化侧栏会话流光与设置面板，这里是示例<\/span><span class="sample-thread-time"[^>]*>刚刚<\/span><span class="sample-thread-spinner"/);
   assert.match(html, /\.sample-thread\s*\{[^}]*border:0/);
+});
+
+test('slider changes tint the menu model name and pulse only on motion-enabled tier changes', t => {
+  const { doc, view, observers } = composerEnv(t);
+  localStorage.getItem = () => null;
+  const node = (parent, cls, attrs = {}) => {
+    const el = doc.createElement('span');
+    el.className = cls;
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    parent.append(el);
+    return el;
+  };
+  const menu = node(doc.body, '', { role: 'menu' });
+  const toggle = node(menu, '', { 'data-model-picker-view-toggle': 'true' });
+  const model = node(toggle, '', { 'data-model-selection-label': 'example' });
+  const name = node(model, 'truncate');
+  const container = node(menu, '', { 'data-model-picker-power-slider': '' });
+  const root = node(container, '', { 'data-fast-mode': 'false' });
+  node(node(node(root, 'Track-test'), 'Range-test'), 'Field-test');
+  const thumb = node(root, 'ThumbScale-test', { role: 'slider', 'aria-valuemax': '4', 'aria-valuenow': '0' });
+  const app = installAppearance(view, '', {});
+  app.attach();
+  app.sync();
+  const ripple = thumb.querySelector('.cpt-power-ripple');
+  assert.equal(ripple.animations.length, 0);
+  const colors = new Set();
+  for (let tier = 0; tier <= 4; tier++) {
+    thumb.setAttribute('aria-valuenow', String(tier));
+    for (const observer of observers) observer.trigger(thumb);
+    colors.add(name.style.getPropertyValue('--cpt-name-end'));
+    assert.equal(name.animations.length, tier);
+    assert.equal(ripple.animations.length, tier);
+  }
+  assert.equal(colors.size, 5);
+  root.setAttribute('data-reduced-motion', 'true');
+  thumb.setAttribute('aria-valuenow', '2');
+  for (const observer of observers) observer.trigger(root);
+  assert.equal(name.animations.length, 4);
+  assert.equal(ripple.animations.at(-1).playState, 'idle');
+  root.setAttribute('data-locked', 'true');
+  for (const observer of observers) observer.trigger(root);
+  assert.equal(name.hasAttribute('data-cpt-power-name'), false);
+  assert.equal(name.style.getPropertyValue('--cpt-name-end'), '');
+  root.removeAttribute('data-locked');
+  for (const observer of observers) observer.trigger(root);
+  assert.ok(name.hasAttribute('data-cpt-power-name'));
+  app.dispose();
+  assert.equal(name.hasAttribute('data-cpt-power-name'), false);
+  assert.equal(ripple.isConnected, false);
 });
 
 test('power slider updates tier colors, particle speed, GPU transforms, and blocks hidden WebGL', () => {

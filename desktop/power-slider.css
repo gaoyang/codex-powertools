@@ -112,3 +112,50 @@
     & > .cpt-power-halo, & .cpt-power-particles { transition-duration: 0s; }
   }
 }
+
+/* Scale around the center without replacing the native positioning transform. */
+[data-model-picker-power-slider] [data-cpt-power-slider]:not([data-disabled], [data-locked="true"]) {
+  & [class^="ThumbScale-"]::after, & .cpt-power-ripple {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: 50%;
+    pointer-events: none;
+    border: 1.5px solid var(--cpt-power-c2);
+    opacity: 0;
+  }
+
+  & [class^="ThumbScale-"]::after {
+    opacity: .38;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--cpt-power-c1) 30%, transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-reduced-motion="true"]) {
+      & [class^="ThumbScale-"] {
+        scale: 1;
+        transition: scale .32s linear(0, .68 20%, 1.2 42%, .94 68%, 1);
+      }
+      &:is([data-dragging="true"], [data-pointer-down="true"]) [class^="ThumbScale-"] {
+        scale: 1.14 1.04;
+        transition: scale .11s ease-out;
+        &::after { opacity: .85; }
+      }
+    }
+  }
+}
+
+/* The two ends repeat so the one-shot highlight returns to the resting tint. */
+@media (forced-colors: none) {
+  [data-cpt-power-name] {
+    --cpt-ink-a: color-mix(in srgb, currentColor 46%, var(--cpt-name-start));
+    --cpt-ink-b: color-mix(in srgb, currentColor 40%, var(--cpt-name-end));
+    background-image: linear-gradient(105deg, var(--cpt-ink-a), var(--cpt-ink-b) 32%,
+      var(--cpt-name-end) 45%, light-dark(#6264d8, #fff) 50%, var(--cpt-name-start) 55%,
+      var(--cpt-ink-a) 68%, var(--cpt-ink-b));
+    background-size: 320% 100%;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: 0 0 7px color-mix(in srgb, var(--cpt-name-end) var(--cpt-name-glow), transparent);
+  }
+}
