@@ -197,11 +197,106 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     for (const tick of ticks) if (tick.getAttribute('data-selected') === 'true') selected++;
     return Math.max(0, Math.min(1, (Math.max(selected, 1) - 1) / Math.max(ticks.length - 1, 1)));
   }
+  function mountSliderFill(root, thumb, range, clip, surface) {
+    const track = range.parentNode;
+    // Codex clips Field inside Range and counter-translates it to keep the
+    // artwork stationary. Reuse both native transforms, including transitions
+    // driven by inherited CSS variables that never mutate the thumb's style.
+    const field = range.querySelector('[class^="Field-"]');
+    if (field) {
+      field.append(clip);
+      track.setAttribute('data-cpt-power-glow', '');
+      return () => track.removeAttribute('data-cpt-power-glow');
+    }
+
+    // Older pickers and the settings preview have no native artwork layer.
+    range.after(clip);
+    const halo = document.createElement('div');
+    const haloMask = document.createElement('span');
+    const haloClip = document.createElement('span');
+    const haloSurface = document.createElement('span');
+    halo.className = 'cpt-power-halo';
+    haloMask.className = 'cpt-power-halo-mask';
+    haloClip.className = 'cpt-power-clip';
+    haloSurface.className = 'cpt-power-surface';
+    halo.setAttribute('aria-hidden', 'true');
+    haloClip.append(haloSurface);
+    haloMask.append(haloClip);
+    halo.append(haloMask);
+
+    root.prepend(halo);
+
+    // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
+    // Newer pickers translate the enclosing rail, leaving ThumbScale stationary within it.
+    const thumbRail = thumb.closest('[class^="ThumbRail-"]');
+    let railGeometry;
+    let lastEdge = '';
+    const syncEdge = () => {
+      let edge = thumb.style.left;
+      if (!edge && (thumbRail || thumb.style.transform)) {
+        // Motion writes a percentage plus a pixel correction on every drag frame.
+        // Resolve this against cached geometry to avoid flushing layout after each write.
+        const transform = thumbRail?.style.transform ?? '';
+        const translation = /^translateX\((-?[\d.]+)%\)$/.exec(transform)
+          ?? /^translateX\(calc\((-?[\d.]+)% ([+-]) ([\d.]+)px\)\)$/.exec(transform);
+        const fraction = Number(translation?.[1] ?? 0) / 100;
+        const pixels = (translation?.[2] === '-' ? -1 : 1) * Number(translation?.[3] ?? 0);
+        if (!railGeometry || !translation) {
+          const trackRect = track.getBoundingClientRect();
+          const handle = thumb.getBoundingClientRect();
+          const center = handle.left + handle.width / 2 - trackRect.left;
+          if (trackRect.width > 0) {
+            if (translation) {
+              const width = thumbRail.getBoundingClientRect().width;
+              railGeometry = { width, trackWidth: trackRect.width, base: center - fraction * width - pixels };
+            } else {
+              edge = 100 * Math.max(0, Math.min(1, center / trackRect.width)) + '%';
+            }
+          }
+        }
+        if (translation && railGeometry) {
+          const { width, trackWidth, base } = railGeometry;
+          edge = 100 * Math.max(0, Math.min(1, (base + fraction * width + pixels) / trackWidth)) + '%';
+        }
+        if (!translation) railGeometry = undefined;
+      }
+      if (!edge || edge === lastEdge) return;
+      lastEdge = edge;
+      const clipTx = 'translate3d(calc(' + edge + ' - 100%),0,0)';
+      const surfaceTx = 'translate3d(calc(100% - ' + edge + '),0,0)';
+      clip.style.transform = clipTx;
+      surface.style.transform = surfaceTx;
+      haloClip.style.transform = clipTx;
+      haloSurface.style.transform = surfaceTx;
+    };
+
+    syncEdge();
+    const resetGeometry = () => {
+      railGeometry = undefined;
+      syncEdge();
+    };
+    const thumbObserver = new MutationObserver(records => {
+      if (records.some(record => record.target === thumb)) railGeometry = undefined;
+      syncEdge();
+    });
+    const positionOptions = { attributes: true, attributeFilter: ['style'] };
+    thumbObserver.observe(thumb, positionOptions);
+    if (thumbRail) thumbObserver.observe(thumbRail, positionOptions);
+    const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resetGeometry) : null;
+    trackObserver?.observe(track);
+    if (thumbRail) trackObserver?.observe(thumbRail);
+    return () => {
+      thumbObserver.disconnect();
+      trackObserver?.disconnect();
+      halo.remove();
+    };
+  }
+
   const sliderThumbSelector = '[data-model-picker-power-slider] [class^="ThumbScale-"]';
   function syncSliders(includeViewSample = false) {
     syncPowerSliderGuard();
     if (!settings.powerSlider) {
-      for (const cleanup of sliders.values()) cleanup();
+      for (const { cleanup } of sliders.values()) cleanup();
       sliders.clear();
       return;
     }
@@ -209,8 +304,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (includeViewSample) {
       for (const thumb of view.querySelectorAll(sliderThumbSelector)) activeThumbs.add(thumb);
     }
-    for (const [thumb, cleanup] of sliders) {
-      if (!activeThumbs.has(thumb)) { cleanup(); sliders.delete(thumb); }
+    for (const [thumb, { clip, cleanup }] of sliders) {
+      if (!activeThumbs.has(thumb) || !clip.isConnected) { cleanup(); sliders.delete(thumb); }
     }
     for (const thumb of activeThumbs) {
       if (sliders.has(thumb)) continue;
@@ -231,22 +326,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       surface.append(particlesA, particlesB);
       clip.append(surface);
 
-      const halo = document.createElement('div');
-      const haloMask = document.createElement('span');
-      const haloClip = document.createElement('span');
-      const haloSurface = document.createElement('span');
-      halo.className = 'cpt-power-halo';
-      haloMask.className = 'cpt-power-halo-mask';
-      haloClip.className = 'cpt-power-clip';
-      haloSurface.className = 'cpt-power-surface';
-      halo.setAttribute('aria-hidden', 'true');
-      haloClip.append(haloSurface);
-      haloMask.append(haloClip);
-      halo.append(haloMask);
-
       root.setAttribute('data-cpt-power-slider', '');
-      range.after(clip);
-      root.prepend(halo);
+      const detachFill = mountSliderFill(root, thumb, range, clip, surface);
 
       const animA = typeof particlesA.animate === 'function'
         ? particlesA.animate(
@@ -260,51 +341,6 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
             { duration: 4600, iterations: Infinity, easing: 'linear' }
           )
         : null;
-
-      // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
-      // Newer pickers translate the enclosing rail, leaving ThumbScale stationary within it.
-      const thumbRail = thumb.closest('[class^="ThumbRail-"]');
-      const track = range.parentNode;
-      let railGeometry;
-      let lastEdge = '';
-      const syncEdge = () => {
-        let edge = thumb.style.left;
-        if (!edge && (thumbRail || thumb.style.transform)) {
-          // Motion writes a percentage plus a pixel correction on every drag frame.
-          // Resolve this against cached geometry to avoid flushing layout after each write.
-          const transform = thumbRail?.style.transform ?? '';
-          const translation = /^translateX\((-?[\d.]+)%\)$/.exec(transform)
-            ?? /^translateX\(calc\((-?[\d.]+)% ([+-]) ([\d.]+)px\)\)$/.exec(transform);
-          const fraction = Number(translation?.[1] ?? 0) / 100;
-          const pixels = (translation?.[2] === '-' ? -1 : 1) * Number(translation?.[3] ?? 0);
-          if (!railGeometry || !translation) {
-            const trackRect = track.getBoundingClientRect();
-            const handle = thumb.getBoundingClientRect();
-            const center = handle.left + handle.width / 2 - trackRect.left;
-            if (trackRect.width > 0) {
-              if (translation) {
-                const width = thumbRail.getBoundingClientRect().width;
-                railGeometry = { width, trackWidth: trackRect.width, base: center - fraction * width - pixels };
-              } else {
-                edge = 100 * Math.max(0, Math.min(1, center / trackRect.width)) + '%';
-              }
-            }
-          }
-          if (translation && railGeometry) {
-            const { width, trackWidth, base } = railGeometry;
-            edge = 100 * Math.max(0, Math.min(1, (base + fraction * width + pixels) / trackWidth)) + '%';
-          }
-          if (!translation) railGeometry = undefined;
-        }
-        if (!edge || edge === lastEdge) return;
-        lastEdge = edge;
-        const clipTx = 'translate3d(calc(' + edge + ' - 100%),0,0)';
-        const surfaceTx = 'translate3d(calc(100% - ' + edge + '),0,0)';
-        clip.style.transform = clipTx;
-        surface.style.transform = surfaceTx;
-        haloClip.style.transform = clipTx;
-        haloSurface.style.transform = surfaceTx;
-      };
 
       const reduceMedia = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
       let lastSig = '';
@@ -341,43 +377,27 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         }
       };
 
-      syncEdge();
       syncState();
-      const resetGeometry = () => {
-        railGeometry = undefined;
-        syncEdge();
-      };
-      const thumbObserver = new MutationObserver(records => {
-        if (records.some(record => record.target === thumb)) railGeometry = undefined;
-        syncEdge();
-      });
-      const positionOptions = { attributes: true, attributeFilter: ['style'] };
-      thumbObserver.observe(thumb, positionOptions);
-      if (thumbRail) thumbObserver.observe(thumbRail, positionOptions);
-      const trackObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resetGeometry) : null;
-      trackObserver?.observe(track);
-      if (thumbRail) trackObserver?.observe(thumbRail);
       const stateObserver = new MutationObserver(syncState);
       stateObserver.observe(root, { attributes: true, attributeFilter: ['data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion'] });
       if (sliderInput) stateObserver.observe(sliderInput, { attributes: true, attributeFilter: ['aria-valuenow', 'aria-valuemax'] });
       else if (tickRail) stateObserver.observe(tickRail, { subtree: true, attributes: true, attributeFilter: ['data-selected'] });
       reduceMedia?.addEventListener?.('change', syncState);
 
-      sliders.set(thumb, () => {
-        thumbObserver.disconnect();
-        trackObserver?.disconnect();
+      const cleanup = () => {
+        detachFill();
         stateObserver.disconnect();
         reduceMedia?.removeEventListener?.('change', syncState);
         animA?.cancel();
         animB?.cancel();
         clip.remove();
-        halo.remove();
         root.removeAttribute('data-cpt-power-slider');
         for (const prop of ['--cpt-power-c0','--cpt-power-c1','--cpt-power-c2','--cpt-power-c3',
           '--cpt-power-p1-opacity','--cpt-power-p2-opacity','--cpt-power-halo-opacity']) {
           root.style.removeProperty(prop);
         }
-      });
+      };
+      sliders.set(thumb, { clip, cleanup });
     }
   }
   const agyToggle = view.querySelector('#agy-mentions');
@@ -914,7 +934,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     window.removeEventListener('storage',storage);
     releaseWebglGuard();
     for (const [target, entry] of decorations) remove(target,entry);
-    for (const cleanup of sliders.values()) cleanup();
+    for (const { cleanup } of sliders.values()) cleanup();
     sliders.clear();
     titleObserver?.disconnect();
     group.remove();

@@ -119,6 +119,7 @@ function createMockEnv() {
       if (sel === '[class^="Track-"] > [class^="Range-"]') {
         return this.className.startsWith('Range-') && Boolean(this.parentNode?.className.startsWith('Track-'));
       }
+      if (sel === '[class^="Field-"]') return this.className.startsWith('Field-');
       if (sel === '[class^="ThumbRail-"]') return this.className.startsWith('ThumbRail-');
       if (sel === '[class^="TickRail-"]') return this.className.startsWith('TickRail-');
       if (sel === '[class^="Tick-"]') return this.className.startsWith('Tick-');
@@ -743,8 +744,37 @@ test('power slider updates tier colors, particle speed, GPU transforms, and bloc
     assert.equal(animA.playState, 'paused');
     assert.equal(animB.playState, 'paused');
 
+    // CSS-driven picker replaces the artwork without replacing the thumb.
+    // The native range alone clips the stationary artwork at every position.
+    const field = doc.createElement('div');
+    field.className = 'Field-native';
+    const newTrack = doc.createElement('div');
+    newTrack.className = 'Track-native';
+    const newRange = doc.createElement('div');
+    newRange.className = 'Range-native';
+    newRange.append(field);
+    newTrack.append(newRange);
+    track.remove();
+    root.append(newTrack);
+    thumbRail.style.transform = '';
+    root.style.setProperty('--slider-position', '50%');
+    app2.sync();
+    const nativeClip = field.querySelector('.cpt-power-clip');
+    assert.ok(nativeClip);
+    assert.ok(newTrack.hasAttribute('data-cpt-power-glow'));
+    assert.equal(root.querySelector('.cpt-power-halo'), null);
+    for (const position of ['13px', '50%', 'calc(100% - 13px)']) {
+      root.style.setProperty('--slider-position', position);
+      app2.sync();
+      assert.equal(field.querySelector('.cpt-power-clip'), nativeClip);
+      assert.ok(!nativeClip.style.transform);
+      assert.ok(!nativeClip.querySelector('.cpt-power-surface').style.transform);
+    }
+
     // Final dispose restores HTMLCanvasElement.prototype.getContext and cleans slider DOM.
     app2.dispose();
+    assert.equal(newTrack.hasAttribute('data-cpt-power-glow'), false);
+    assert.equal(nativeClip.isConnected, false);
     assert.equal(root.hasAttribute('data-cpt-power-slider'), false);
     assert.deepEqual(nativeCanvas.getContext('webgl'), { kind: 'real', type: 'webgl' });
   } finally {

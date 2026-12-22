@@ -26,6 +26,10 @@
   }
 
   &:not([data-disabled], [data-locked="true"]) {
+    /* Shadow the clipped native fill so even the glow follows its animation. */
+    & [data-cpt-power-glow] {
+      filter: drop-shadow(0 0 5px color-mix(in srgb, var(--cpt-power-c2) calc(var(--cpt-power-halo-opacity) * 100%), transparent));
+    }
     & [class^="Track-"] > [class^="Range-"] {
       background: transparent;
     }
@@ -50,7 +54,7 @@
     will-change: transform;
   }
 
-  & [class^="Track-"] > .cpt-power-clip > .cpt-power-surface {
+  & [class^="Track-"] .cpt-power-clip > .cpt-power-surface {
     overflow: hidden;
     background-image: linear-gradient(to bottom, #ffffff2e, transparent 52%), var(--cpt-power-fill);
   }
