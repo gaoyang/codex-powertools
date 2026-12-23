@@ -17,7 +17,12 @@ function createMockEnv() {
     observe(target, opts) { this.targets.push({ target, opts }); }
     disconnect() { this.targets = []; }
     trigger(target) {
-      if (this.targets.some(t => t.target === target)) this.cb([{ target }]);
+      if (this.targets.some(t => {
+        for (let node = target; node; node = t.opts.subtree ? node.parentNode : null) {
+          if (node === t.target) return true;
+        }
+        return false;
+      })) this.cb([{ target }]);
     }
   }
 
@@ -101,6 +106,11 @@ function createMockEnv() {
       this.parentNode = null;
     }
     matches(sel) {
+      if (sel.includes(', ')) return sel.split(', ').some(selector => this.matches(selector));
+      const prefix = /^\[class\^="([\w-]+)"\]$/.exec(sel);
+      if (prefix) return this.className.startsWith(prefix[1]);
+      const contains = /^\[class\*=" ([\w-]+)"\]$/.exec(sel);
+      if (contains) return this.className.includes(' ' + contains[1]);
       if (sel === 'textarea,[contenteditable="true"]') return this.tagName === 'TEXTAREA' || this.getAttribute('contenteditable') === 'true';
       if (sel === '[data-composer-markdown],.ProseMirror') return this.hasAttribute('data-composer-markdown') || this.className.split(/\s+/).includes('ProseMirror');
       if (sel === '[role="status"][aria-label]') return this.getAttribute('role') === 'status' && this.hasAttribute('aria-label');
@@ -111,6 +121,7 @@ function createMockEnv() {
           .some(([,name,value]) => this.getAttribute(name) === value);
       }
       if (sel === '[role="menu"]') return this.getAttribute('role') === 'menu';
+      if (sel === '[role="slider"]') return this.getAttribute('role') === 'slider';
       if (sel === '[data-model-picker-view-toggle] [data-model-selection-label]') {
         return this.hasAttribute('data-model-selection-label') && !!this.closest('[data-model-picker-view-toggle]');
       }
@@ -588,6 +599,8 @@ test('power-slider CSS includes circular particles, @property stops, and no :has
   const css = await readFile(new URL('../desktop/power-slider.css', import.meta.url), 'utf8');
   assert.match(css, /@property --cpt-power-c0/);
   assert.match(css, /@property --cpt-power-c3/);
+  const fill = css.match(/\[data-cpt-power-range\] \.cpt-power-fill\s*\{[^}]*z-index:\s*(\d+)/);
+  assert.ok(Number(fill?.[1]) > 2, 'Fast canvas at z-index 2 must sit below the custom fill');
   assert.equal(css.includes(':has('), false);
   const circleCount = (css.match(/%3Ccircle\b/g) || []).length;
   assert.ok(circleCount >= 10, 'expected circular particles in both particle SVG strips');
@@ -609,7 +622,7 @@ test('overview settings contain the composer effect selector and effect previews
   assert.match(html, /\.sample-thread\s*\{[^}]*border:0/);
 });
 
-test('slider changes tint the menu model name and pulse only on motion-enabled tier changes', t => {
+test('slider changes tint the menu model name and pulse for tier and Fast changes', t => {
   const { doc, view, observers } = composerEnv(t);
   localStorage.getItem = () => null;
   const node = (parent, cls, attrs = {}) => {
@@ -641,10 +654,14 @@ test('slider changes tint the menu model name and pulse only on motion-enabled t
     assert.equal(ripple.animations.length, tier);
   }
   assert.equal(colors.size, 5);
+  root.setAttribute('data-fast-mode', 'true');
+  for (const observer of observers) observer.trigger(root);
+  assert.equal(name.animations.length, 5);
+  assert.equal(ripple.animations.length, 5);
   root.setAttribute('data-reduced-motion', 'true');
   thumb.setAttribute('aria-valuenow', '2');
   for (const observer of observers) observer.trigger(root);
-  assert.equal(name.animations.length, 4);
+  assert.equal(name.animations.length, 5);
   assert.equal(ripple.animations.at(-1).playState, 'idle');
   root.setAttribute('data-locked', 'true');
   for (const observer of observers) observer.trigger(root);
@@ -656,6 +673,67 @@ test('slider changes tint the menu model name and pulse only on motion-enabled t
   app.dispose();
   assert.equal(name.hasAttribute('data-cpt-power-name'), false);
   assert.equal(ripple.isConnected, false);
+});
+
+test('the native field animates without a thumb and leaves the orbit canvas available', t => {
+  const { doc, view, observers, MockCanvas } = composerEnv(t);
+  t.mock.method(localStorage, 'getItem', () => null);
+  const canvasDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'HTMLCanvasElement');
+  Object.defineProperty(globalThis, 'HTMLCanvasElement', { value: MockCanvas, configurable: true });
+  t.after(() => {
+    if (canvasDescriptor) Object.defineProperty(globalThis, 'HTMLCanvasElement', canvasDescriptor);
+    else delete globalThis.HTMLCanvasElement;
+  });
+  const node = (parent, cls, attrs = {}, tag = 'span') => {
+    const el = doc.createElement(tag);
+    el.className = cls;
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    parent.append(el);
+    return el;
+  };
+  const root = node(doc.body, '', { 'data-model-picker-power-slider': '', 'data-fast-mode': 'false' });
+  const legacyRange = node(node(root, 'Track-legacy'), 'Range-legacy');
+  const unrecognizedCanvas = node(legacyRange, '', {}, 'canvas');
+  const orbit = node(root, '', { 'data-model-picker-power-slider-orbit-field': '' });
+  const range = node(node(orbit, 'native Track-new'), 'native Range-new');
+  const field = node(range, 'native Field-new');
+  const canvas = node(field, '', {}, 'canvas');
+  const ticks = Array.from({ length: 4 }, (_, index) =>
+    node(root, 'Tick-native', { 'data-selected': String(index === 0) }));
+  const app = installAppearance(view, '', {});
+  app.attach();
+  try {
+    app.sync();
+    assert.equal(legacyRange.hasAttribute('data-cpt-power-range'), false);
+    assert.equal(range.hasAttribute('data-cpt-power-range'), true);
+    assert.deepEqual(unrecognizedCanvas.getContext('webgl'), { kind: 'real', type: 'webgl' });
+    assert.deepEqual(canvas.getContext('webgl2'), { kind: 'real', type: 'webgl2' });
+    const clip = field.querySelector('.cpt-power-clip');
+    const animation = clip.querySelector('.cpt-power-particles-a').animations[0];
+    const initialRate = animation.playbackRate;
+    ticks[1].setAttribute('data-selected', 'true');
+    for (const observer of observers) observer.trigger(ticks[1]);
+    const tierRate = animation.playbackRate;
+    assert.ok(tierRate > initialRate);
+    root.setAttribute('data-fast-mode', 'true');
+    for (const observer of observers) observer.trigger(root);
+    assert.ok(animation.playbackRate > tierRate);
+    assert.equal(field.querySelector('.cpt-power-clip'), clip);
+
+    const thumb = node(root, 'native ThumbScale-new', { role: 'slider', 'aria-valuenow': '2', 'aria-valuemax': '3' });
+    app.sync();
+    assert.ok(thumb.querySelector('.cpt-power-ripple'));
+    assert.equal(animation.playState, 'idle');
+    thumb.remove();
+    app.sync();
+    assert.ok(field.querySelector('.cpt-power-clip'));
+    field.remove();
+    app.sync();
+    assert.equal(root.hasAttribute('data-cpt-power-slider'), false);
+    assert.equal(range.hasAttribute('data-cpt-power-range'), false);
+  } finally {
+    app.dispose();
+  }
 });
 
 test('power slider updates tier colors, particle speed, GPU transforms, and blocks hidden WebGL', () => {

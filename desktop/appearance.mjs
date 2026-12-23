@@ -130,6 +130,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     return [...root.querySelectorAll(selector)].find(input => !input.closest('[inert]') && input.checkVisibility());
   }
   const sliders = new Map();
+  const sliderSelector = '[data-model-picker-power-slider]';
+  const sliderPart = name => '[class^="' + name + '-"], [class*=" ' + name + '-"]';
+  const sliderThumbSelector = sliderPart('ThumbScale');
+  const sliderRangeSelector = sliderPart('Range');
+  const sliderTrackSelector = sliderPart('Track');
+  const sliderFieldSelector = sliderPart('Field');
   const webglGuardKey = Symbol.for('codex-powertools.power-slider-webgl-guard');
   let webglGuarded = false;
   function acquireWebglGuard() {
@@ -138,8 +144,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (!state) {
       const original = HTMLCanvasElement.prototype.getContext;
       const wrapped = function (type, attrs) {
-        if ((type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')
-          && this.closest?.('[data-model-picker-power-slider]')) return null;
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+          // Only suppress the legacy canvas we replace. The orbit renderer also
+          // drives native ticks and lenses, including when our layer is absent.
+          const range = this.closest?.(sliderRangeSelector);
+          const container = range?.closest(sliderSelector);
+          const parts = container && sliderParts(container);
+          if (parts && parts.range === range && !parts.field) return null;
+        }
         return original.call(this, type, attrs);
       };
       state = { count: 0, original, wrapped };
@@ -188,21 +200,23 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     });
   }
   function readSliderRatio(root, input) {
-    const max = Number(input?.getAttribute('aria-valuemax'));
-    const now = Number(input?.getAttribute('aria-valuenow'));
-    if (Number.isFinite(max) && max > 0 && Number.isFinite(now)) return Math.max(0, Math.min(1, now / max));
-    const ticks = root.querySelectorAll('[class^="Tick-"]');
+    const min = Number(input?.getAttribute('aria-valuemin') ?? 0);
+    const max = Number(input?.getAttribute('aria-valuemax') ?? NaN);
+    const now = Number(input?.getAttribute('aria-valuenow') ?? NaN);
+    if (Number.isFinite(min) && Number.isFinite(max) && max > min && Number.isFinite(now)) {
+      return Math.max(0, Math.min(1, (now - min) / (max - min)));
+    }
+    const ticks = root.querySelectorAll('[data-selected]');
     if (!ticks.length) return root.getAttribute('data-highlighted') === 'true' ? 1 : 0;
     let selected = 0;
     for (const tick of ticks) if (tick.getAttribute('data-selected') === 'true') selected++;
     return Math.max(0, Math.min(1, (Math.max(selected, 1) - 1) / Math.max(ticks.length - 1, 1)));
   }
-  function mountSliderFill(root, thumb, range, clip, surface) {
+  function mountSliderFill(root, thumb, range, field, clip, surface) {
     const track = range.parentNode;
     // Codex clips Field inside Range and counter-translates it to keep the
     // artwork stationary. Reuse both native transforms, including transitions
     // driven by inherited CSS variables that never mutate the thumb's style.
-    const field = range.querySelector('[class^="Field-"]');
     if (field) {
       field.append(clip);
       track.setAttribute('data-cpt-power-glow', '');
@@ -228,7 +242,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
 
     // Mirror Codex's animated thumb edge using GPU-only translate3d pairs (zero clip-path repaint).
     // Newer pickers translate the enclosing rail, leaving ThumbScale stationary within it.
-    const thumbRail = thumb.closest('[class^="ThumbRail-"]');
+    const thumbRail = thumb.closest(sliderPart('ThumbRail'));
     let railGeometry;
     let lastEdge = '';
     const syncEdge = () => {
@@ -292,17 +306,20 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     };
   }
 
-  function sliderModelLabel(thumb) {
-    const menu = thumb.closest('[role="menu"]');
+  function sliderModelLabel(root) {
+    const menu = root.closest('[role="menu"]');
     const label = menu?.querySelector('[data-model-picker-view-toggle] [data-model-selection-label]');
     return label?.querySelector('.truncate') ?? label;
   }
 
   function mountSliderFeedback(thumb, label) {
-    const ripple = document.createElement('span');
-    ripple.className = 'cpt-power-ripple';
-    ripple.setAttribute('aria-hidden', 'true');
-    thumb.append(ripple);
+    const ripple = thumb && document.createElement('span');
+    if (ripple) {
+      ripple.className = 'cpt-power-ripple';
+      ripple.setAttribute('aria-hidden', 'true');
+      thumb.setAttribute('data-cpt-power-thumb', '');
+      thumb.append(ripple);
+    }
     let pulse, shine, previous;
     function clear() {
       pulse?.cancel();
@@ -311,7 +328,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       label?.removeAttribute('data-cpt-power-name');
       for (const key of ['start', 'end', 'glow']) label?.style.removeProperty('--cpt-name-' + key);
     }
-    function update(stops, ratio, disabled, reduced) {
+    function update(stops, ratio, fast, disabled, reduced) {
       if (disabled) return clear();
       if (label) {
         label.setAttribute('data-cpt-power-name', '');
@@ -319,13 +336,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         label.style.setProperty('--cpt-name-end', stops[3]);
         label.style.setProperty('--cpt-name-glow', Math.round(32 * ratio ** 2) + '%');
       }
-      const changed = previous !== undefined && previous !== ratio;
-      previous = ratio;
+      const state = ratio + '|' + fast;
+      const changed = previous !== undefined && previous !== state;
+      previous = state;
       if (!changed && !reduced) return;
       pulse?.cancel();
       shine?.cancel();
       if (reduced) return;
-      pulse = ripple.animate?.([
+      pulse = ripple?.animate?.([
         { scale: '0.93', opacity: 0.85 },
         { scale: String(1.35 + 0.25 * ratio), opacity: 0 }
       ], { duration: 340, easing: 'ease-out' });
@@ -333,10 +351,30 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         { backgroundPosition: '100% 50%' }, { backgroundPosition: '0% 50%' }
       ], { duration: 540, easing: 'ease-in-out' });
     }
-    return { update, dispose() { clear(); ripple.remove(); } };
+    return { update, dispose() {
+      clear();
+      thumb?.removeAttribute('data-cpt-power-thumb');
+      ripple?.remove();
+    } };
   }
 
-  const sliderThumbSelector = '[data-model-picker-power-slider] [class^="ThumbScale-"]';
+  function sliderParts(container) {
+    const root = container.matches('[data-fast-mode]') ? container : container.querySelector('[data-fast-mode]');
+    if (!root) return;
+    const thumb = root.querySelector(sliderThumbSelector);
+    const input = root.querySelector('[role="slider"]') ?? root.querySelector(sliderPart('ThumbInput'));
+    let legacyRange;
+    for (const range of root.querySelectorAll(sliderRangeSelector)) {
+      if (!range.parentNode.matches(sliderTrackSelector)) continue;
+      const field = range.querySelector(sliderFieldSelector);
+      if (field) return { root, thumb, input, range, field, label: sliderModelLabel(root) };
+      legacyRange ??= range;
+    }
+    // The native Field carries its own clipping geometry, even without a thumb.
+    // A legacy range needs the thumb as a position source for our clipping.
+    if (thumb && legacyRange) return { root, thumb, input, range: legacyRange, field: null, label: sliderModelLabel(root) };
+  }
+
   function syncSliders(includeViewSample = false) {
     syncPowerSliderGuard();
     if (!settings.powerSlider) {
@@ -344,28 +382,30 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       sliders.clear();
       return;
     }
-    const activeThumbs = new Set(document.querySelectorAll(sliderThumbSelector));
+    const containers = new Set(document.querySelectorAll(sliderSelector));
     if (includeViewSample) {
-      for (const thumb of view.querySelectorAll(sliderThumbSelector)) activeThumbs.add(thumb);
+      for (const container of view.querySelectorAll(sliderSelector)) containers.add(container);
     }
-    for (const [thumb, { clip, label, cleanup }] of sliders) {
-      if (!activeThumbs.has(thumb) || !clip.isConnected || label !== sliderModelLabel(thumb)) {
+    const active = new Map();
+    for (const container of containers) {
+      const parts = sliderParts(container);
+      if (parts) active.set(container, parts);
+    }
+    for (const [container, { parts, clip, cleanup }] of sliders) {
+      const next = active.get(container);
+      if (!next || !clip.isConnected || Object.keys(parts).some(key => parts[key] !== next[key])) {
         cleanup();
-        sliders.delete(thumb);
+        sliders.delete(container);
       }
     }
-    for (const thumb of activeThumbs) {
-      if (sliders.has(thumb)) continue;
-      const root = thumb.closest('[data-fast-mode]');
-      const range = root?.querySelector('[class^="Track-"] > [class^="Range-"]');
-      if (!range) continue;
-      const sliderInput = root.querySelector('[role="slider"], [class^="ThumbInput-"]');
-      const tickRail = root.querySelector('[class^="TickRail-"]');
+    for (const [container, parts] of active) {
+      if (sliders.has(container)) continue;
+      const { root, thumb, input, range, field, label } = parts;
       const clip = document.createElement('span');
       const surface = document.createElement('span');
       const particlesA = document.createElement('span');
       const particlesB = document.createElement('span');
-      clip.className = 'cpt-power-clip';
+      clip.className = 'cpt-power-clip cpt-power-fill';
       surface.className = 'cpt-power-surface';
       particlesA.className = 'cpt-power-particles cpt-power-particles-a';
       particlesB.className = 'cpt-power-particles cpt-power-particles-b';
@@ -374,9 +414,9 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       clip.append(surface);
 
       root.setAttribute('data-cpt-power-slider', '');
-      const label = sliderModelLabel(thumb);
+      range.setAttribute('data-cpt-power-range', '');
       const feedback = mountSliderFeedback(thumb, label);
-      const detachFill = mountSliderFill(root, thumb, range, clip, surface);
+      const detachFill = mountSliderFill(root, thumb, range, field, clip, surface);
 
       const animA = typeof particlesA.animate === 'function'
         ? particlesA.animate(
@@ -398,14 +438,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         const fast = root.getAttribute('data-fast-mode') === 'true';
         const highlighted = root.getAttribute('data-highlighted') === 'true';
         const reduced = root.getAttribute('data-reduced-motion') === 'true' || Boolean(reduceMedia?.matches);
-        const rawRatio = readSliderRatio(root, sliderInput);
+        const rawRatio = readSliderRatio(root, input);
         const ratio = highlighted ? 1 : rawRatio;
         const sig = [disabled, fast, highlighted, reduced, ratio.toFixed(3)].join('|');
         if (sig === lastSig) return;
         lastSig = sig;
         const stops = sampleRamp(fast ? sliderRamps.fast : sliderRamps.normal, ratio);
         for (let i = 0; i < 4; ++i) root.style.setProperty('--cpt-power-c' + i, stops[i]);
-        feedback.update(stops, ratio, disabled, reduced);
+        feedback.update(stops, ratio, fast, disabled, reduced);
         const p1 = Math.min(1, 0.42 + ratio * 0.56 + (fast ? 0.14 : 0));
         const p2 = Math.min(1, 0.20 + ratio * 0.76 + (fast ? 0.18 : 0));
         const haloAlpha = fast
@@ -429,9 +469,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
 
       syncState();
       const stateObserver = new MutationObserver(syncState);
-      stateObserver.observe(root, { attributes: true, attributeFilter: ['data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion'] });
-      if (sliderInput) stateObserver.observe(sliderInput, { attributes: true, attributeFilter: ['aria-valuenow', 'aria-valuemax'] });
-      else if (tickRail) stateObserver.observe(tickRail, { subtree: true, attributes: true, attributeFilter: ['data-selected'] });
+      stateObserver.observe(root, { subtree: true, attributes: true, attributeFilter: [
+        'data-fast-mode', 'data-highlighted', 'data-disabled', 'data-locked', 'data-reduced-motion', 'data-selected',
+        'aria-valuenow', 'aria-valuemin', 'aria-valuemax'
+      ] });
       reduceMedia?.addEventListener?.('change', syncState);
 
       const cleanup = () => {
@@ -442,13 +483,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         animA?.cancel();
         animB?.cancel();
         clip.remove();
+        range.removeAttribute('data-cpt-power-range');
         root.removeAttribute('data-cpt-power-slider');
         for (const prop of ['--cpt-power-c0','--cpt-power-c1','--cpt-power-c2','--cpt-power-c3',
           '--cpt-power-p1-opacity','--cpt-power-p2-opacity','--cpt-power-halo-opacity']) {
           root.style.removeProperty(prop);
         }
       };
-      sliders.set(thumb, { clip, label, cleanup });
+      sliders.set(container, { parts, clip, cleanup });
     }
   }
   const agyToggle = view.querySelector('#agy-mentions');

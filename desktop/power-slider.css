@@ -4,7 +4,7 @@
 @property --cpt-power-c3 { syntax: "<color>"; inherits: true; initial-value: #6366f1; }
 
 /* Track clips the stationary fill via GPU transforms. Native range remains as fallback. */
-[data-model-picker-power-slider] [data-cpt-power-slider] {
+[data-cpt-power-slider] {
   --cpt-power-c0: #38bdf8;
   --cpt-power-c1: #3b82f6;
   --cpt-power-c2: #4f78f6;
@@ -30,11 +30,13 @@
     & [data-cpt-power-glow] {
       filter: drop-shadow(0 0 5px color-mix(in srgb, var(--cpt-power-c2) calc(var(--cpt-power-halo-opacity) * 100%), transparent));
     }
-    & [class^="Track-"] > [class^="Range-"] {
+    & [data-cpt-power-range] {
       background: transparent;
     }
-    & :is([class^="FastParticleClip-"], [class^="MaxEffects-"], [data-model-picker-power-slider-max-burst]) {
-      display: none;
+    /* Fast can insert an opaque canvas after our clip. Keep its stacking
+       order local to the native fill, below the thumb and tick controls. */
+    & [data-cpt-power-range] .cpt-power-fill {
+      z-index: 3;
     }
   }
 
@@ -54,7 +56,7 @@
     will-change: transform;
   }
 
-  & [class^="Track-"] .cpt-power-clip > .cpt-power-surface {
+  & .cpt-power-fill > .cpt-power-surface {
     overflow: hidden;
     background-image: linear-gradient(to bottom, #ffffff2e, transparent 52%), var(--cpt-power-fill);
   }
@@ -107,15 +109,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-model-picker-power-slider] [data-cpt-power-slider] {
+  [data-cpt-power-slider] {
     transition-duration: 0s;
     & > .cpt-power-halo, & .cpt-power-particles { transition-duration: 0s; }
   }
 }
 
 /* Scale around the center without replacing the native positioning transform. */
-[data-model-picker-power-slider] [data-cpt-power-slider]:not([data-disabled], [data-locked="true"]) {
-  & [class^="ThumbScale-"]::after, & .cpt-power-ripple {
+[data-cpt-power-slider]:not([data-disabled], [data-locked="true"]) {
+  & [data-cpt-power-thumb]::after, & .cpt-power-ripple {
     content: "";
     position: absolute;
     inset: -1px;
@@ -125,18 +127,18 @@
     opacity: 0;
   }
 
-  & [class^="ThumbScale-"]::after {
+  & [data-cpt-power-thumb]::after {
     opacity: .38;
     box-shadow: 0 0 8px color-mix(in srgb, var(--cpt-power-c1) 30%, transparent);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     &:not([data-reduced-motion="true"]) {
-      & [class^="ThumbScale-"] {
+      & [data-cpt-power-thumb] {
         scale: 1;
         transition: scale .32s linear(0, .68 20%, 1.2 42%, .94 68%, 1);
       }
-      &:is([data-dragging="true"], [data-pointer-down="true"]) [class^="ThumbScale-"] {
+      &:is([data-dragging="true"], [data-pointer-down="true"]) [data-cpt-power-thumb] {
         scale: 1.14 1.04;
         transition: scale .11s ease-out;
         &::after { opacity: .85; }
