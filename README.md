@@ -59,7 +59,7 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 ### 交互动效与外观
 
 - **输入框动效**：工作时呈现输入框边缘流光（多套内置配色、自定义色板与独立调速）；空闲时可选**像素浪潮**（像素随光标游动并流入发送按钮，支持 Codex 与 ChatGPT 模式）或**终端仔**（像素小人在输入框上沿散步、开小跑车兜风、挥手打盹，支持调节角色大小），并可在设置中直接预览。
-- **侧栏与滑动块动效**：为侧栏中正在工作的会话提供流光动效（底部扫光 / 内发光脉冲 / 外光晕脉冲，支持跟随输入框配色）；为模型选择器滑动块提供随推理强度档位与极速模式变化的渐变光晕和粒子动效。
+- **侧栏与滑动块动效**：为侧栏中正在工作的会话提供流光动效（底部扫光 / 内发光脉冲 / 外光晕脉冲，支持跟随输入框配色）；模型选择器的滑块在拖动时拉伸，松手时回弹。切换推理强度时，滑块泛起光圈，模型名称扫过一道亮光。渐变配色随档位和极速模式变化。
 
 ### 基础体验
 
@@ -120,12 +120,12 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ## 手动在终端安装
 
-按最新正式稳定版本标签（当前为 `v0.7.1`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
+按最新正式稳定版本标签（当前为 `v0.7.2`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
 
 **安装：**
 
 ```sh
-git clone --branch v0.7.1 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.7.2 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```

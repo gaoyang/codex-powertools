@@ -60,7 +60,7 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 ### Visual & Composer Effects
 
 - **Composer Effects**: Animated border beam while Codex is working (built-in palettes, custom color stops, and speed control); while idle, choose between **Pixel Tide** (cursor-following pixels that flow into the send button, supporting both Codex and ChatGPT mode composers) and **Terminal Buddy** (a resizable pixel companion that walks the top edge, drives a little roadster, waves, and naps), with interactive previews in Settings.
-- **Sidebar & Power Slider Effects**: Highlight active sidebar threads with selectable beam styles (bottom sweep, inner pulse, outer halo pulse) that can sync with the composer palette, plus gradient halo and particle animations on the model picker slider that react to reasoning effort tiers and fast mode.
+- **Sidebar & Power Slider Effects**: Highlight active sidebar threads with selectable beam styles (bottom sweep, inner pulse, outer halo pulse) that can sync with the composer palette. The model picker slider stretches as you drag and springs back on release. Changing reasoning effort sends a ripple around the thumb and a shimmer across the model name. Colors follow the effort level and fast mode.
 
 ### Everyday Experience
 
@@ -121,12 +121,12 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ## Manual Terminal Installation
 
-Clone the repository at the latest stable release tag (currently `v0.7.1`; see [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) and run setup once to register the background daemon (macOS / Windows; no admin rights and no `npm install` needed). If Codex is already open, quit and reopen it once to take effect.
+Clone the repository at the latest stable release tag (currently `v0.7.2`; see [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) and run setup once to register the background daemon (macOS / Windows; no admin rights and no `npm install` needed). If Codex is already open, quit and reopen it once to take effect.
 
 **Install:**
 
 ```sh
-git clone --branch v0.7.1 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.7.2 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
