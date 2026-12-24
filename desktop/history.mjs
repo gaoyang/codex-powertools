@@ -92,6 +92,8 @@ async function readUsageFile(file, fileId, needle, now) {
   const turns = new Map();
   let activeTurnId;
   let toolEnded, generationStarted;
+  const calls = new Map();
+  let toolIntervals;
   function addRecord(record) {
     records.push({ ...record, toolEnded, generationStarted });
     generationStarted = undefined;
@@ -111,14 +113,22 @@ async function readUsageFile(file, fileId, needle, now) {
     if (!s.updatedAt || time > Date.parse(s.updatedAt)) s.updatedAt = row.timestamp;
     if (needle && !match) match = messageText(row).toLocaleLowerCase().includes(needle);
     if (row.type === 'turn_context' && typeof p.model === 'string') s.model = p.model;
-    if (row.type === 'response_item' && ['function_call_output', 'custom_tool_call_output'].includes(p.type)) {
-      toolEnded = time;
+    if (row.type === 'response_item' && activeTurnId) {
+      if (['function_call', 'custom_tool_call'].includes(p.type) && p.call_id) calls.set(p.call_id, time);
+      if (['function_call_output', 'custom_tool_call_output'].includes(p.type)) {
+        toolEnded = time;
+        const start = calls.get(p.call_id);
+        if (start < time) toolIntervals.push([start, time]);
+        calls.delete(p.call_id);
+      }
     }
     if (row.type === 'event_msg' && typeof p.turn_id === 'string' && p.turn_id) {
       if (p.type === 'task_started') {
         activeTurnId = p.turn_id;
         toolEnded = generationStarted = undefined;
-        turns.set(p.turn_id, { started: time });
+        calls.clear();
+        toolIntervals = [];
+        turns.set(p.turn_id, { started: time, toolIntervals });
       }
       if (p.type === 'item_completed' && p.turn_id === activeTurnId &&
           ['AgentMessage', 'Reasoning', 'Plan'].includes(p.item?.type) &&
@@ -134,7 +144,7 @@ async function readUsageFile(file, fileId, needle, now) {
         const first = p.time_to_first_token_ms;
         turns.set(p.turn_id, {
           started: started ?? (duration == null ? null : time - duration),
-          completed: time, duration,
+          completed: time, duration, toolIntervals: turns.get(p.turn_id)?.toolIntervals,
           first: Number.isSafeInteger(first) && first >= 0 && (duration == null || first <= duration) ? first : null
         });
       }

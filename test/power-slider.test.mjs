@@ -1491,7 +1491,9 @@ test('composer timer follows the active thread and replaces elapsed time with co
     assert.equal(badge.tagName, 'DIV');
     assert.equal(elapsed.tagName, 'SPAN');
     assert.equal(rate.tagName, 'BUTTON');
-    assert.ok(rate.hidden && rate.disabled);
+    assert.ok(!rate.hidden && !rate.disabled);
+    assert.equal(rate.textContent, '');
+    assert.equal(rate.getAttribute('aria-label'), '会话统计');
     const reply = doc.createElement('div');
     reply.setAttribute('data-turn-response', 'answer');
     reply.textContent = '这是一次速度测试';
@@ -1561,14 +1563,14 @@ test('composer timer follows the active thread and replaces elapsed time with co
     app.setTurns({ a:{ started:Date.now()-16000, speed:30 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badgeText(), '≈65.3 tok/s · 16 s');
-    assert.equal(rate.getAttribute('data-pt-level'), 'normal');
+    assert.equal(badgeText(), '≈30.0 tok/s · 16 s');
+    assert.equal(rate.getAttribute('data-pt-level'), 'low');
     assert.equal(panelRate, 30);
     spinner.remove();
     stats = { average:61.2 };
     app.setTurns({ a:{ completed:Date.now(), duration:16000, speed:27 } });
     app.sync();
-    assert.equal(badgeText(), '≈61.2 tok/s · 总 16.00 s');
+    assert.equal(badgeText(), '≈27.0 tok/s · 总 16.00 s');
     assert.equal(panelRate, 27);
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();

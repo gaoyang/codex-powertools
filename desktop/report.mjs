@@ -7,54 +7,75 @@ import { activityReport, dailyActivity } from './periods.mjs';
 function requestSample(record, entry, number) {
   const { time, generationStarted, toolEnded, u, model } = record;
   const start = Math.max(entry.previous ?? entry.timing.started ?? 0, toolEnded ?? 0);
+  const firstRequest = entry.previous == null;
   entry.previous = time;
   const output = u.output_tokens;
-  if (!start || time <= start || !output) return;
+  if (!start || time <= start) return;
   const whole = time - start;
+  entry.modelMs += whole;
   const stream = time - generationStarted;
   const buffered = stream < 1500 && stream < whole * 0.06 && output >= 500;
   const streamed = stream >= 500 && stream <= whole && output >= 20 && !buffered;
   const duration = streamed ? stream : whole;
-  if (duration < 250) return;
+  if (!output || duration < 250) return;
   return {
-    number, model, output, duration,
+    number, model, output, duration, time, streamed,
+    first: firstRequest && entry.timing.first != null && entry.timing.first <= whole ? entry.timing.first :
+      streamed ? generationStarted - start : null,
     speed: output * 1000 / duration,
     cache: u.input_tokens ? u.cached_input_tokens / u.input_tokens : null
   };
 }
 
-// Reject isolated bursts within a model, not a sustained switch to a faster model.
+// Compare bursts only with requests timed the same way on the same model.
 function filterBursts(samples) {
-  const groups = new Map();
-  for (const sample of samples) {
-    if (!groups.has(sample.model)) groups.set(sample.model, []);
-    groups.get(sample.model).push(sample.speed);
+  if (samples.length < 5) return samples;
+  const rates = samples.map(s => s.speed).sort((a,b) => a - b);
+  const q1 = rates[Math.floor((rates.length - 1) / 4)];
+  const q3 = rates[Math.ceil((rates.length - 1) * 0.75)];
+  const limit = Math.max(q3 * 1.25, q3 + 1.5 * (q3 - q1));
+  return samples.filter(s => s.speed <= limit);
+}
+
+// Parallel calls share wall time. Work on a copy because scans are cached.
+function toolDuration(intervals = []) {
+  let total = 0, end = 0;
+  for (const [from, to] of intervals.toSorted((a,b) => a[0] - b[0])) {
+    total += Math.max(0, to - Math.max(from, end));
+    end = Math.max(end, to);
   }
-  const limits = new Map();
-  for (const [model, rates] of groups) {
-    if (rates.length < 5) continue;
-    rates.sort((a,b) => a - b);
-    const q1 = rates[Math.floor((rates.length - 1) / 4)];
-    const q3 = rates[Math.ceil((rates.length - 1) * 0.75)];
-    limits.set(model, Math.max(q3 * 1.25, q3 + 1.5 * (q3 - q1)));
-  }
-  return samples.filter(s => s.speed <= (limits.get(s.model) ?? Infinity));
+  return total;
 }
 
 function summarizeRequests(samples, turns, usage, requests) {
-  const accepted = filterBursts(samples);
+  const accepted = [];
   let output = 0, duration = 0, peak = 0;
-  for (const sample of accepted) {
-    output += sample.output;
-    duration += sample.duration;
-    peak = Math.max(peak, sample.speed);
+  const groups = Map.groupBy(samples, sample => sample.model);
+  for (const group of groups.values()) {
+    const streams = filterBursts(group.filter(s => s.streamed));
+    const whole = filterBursts(group.filter(s => !s.streamed));
+    for (const point of streams) accepted.push(point);
+    for (const point of whole) accepted.push(point);
+    const sustained = streams.filter(s => s.duration >= 3000 && s.output >= 100);
+    const selected = sustained.length ? sustained : streams.length ? streams : whole;
+    for (const sample of selected) {
+      output += sample.output;
+      duration += sample.duration;
+      peak = Math.max(peak, sample.speed);
+    }
+  }
+  accepted.sort((a,b) => a.number - b.number);
+  let count = 0, model = 0, tool = 0;
+  for (const entry of turns.values()) {
+    if (!entry.timing.aborted) count++;
+    model += entry.modelMs;
+    tool += entry.toolMs;
   }
   return {
-    turns, requests, tokens: usage.total_tokens,
+    turns:count, requests, tokens: usage.total_tokens, modelMs:model || null, toolMs:tool || null,
     cache: usage.input_tokens ? usage.cached_input_tokens / usage.input_tokens : null,
     average: duration ? output * 1000 / duration : null, peak: duration ? peak : null,
-    recent: accepted.slice(-14).map(({ number, speed, cache, output, duration }) =>
-      ({ number, speed, cache, output, duration }))
+    recent: accepted.slice(-14).map(({ model, ...point }) => point)
   };
 }
 
@@ -68,7 +89,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   // Each file emits its turns before its deduplicated response records.
   const turns = new Map();
   const samples = [];
-  let completed, requestNumber, lastCompleted;
+  let requestNumber, lastCompleted;
   const activityEvents = [];
   const threads = new Map();
   const limits = new Map();
@@ -80,7 +101,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     onTurns(events, session) {
       turns.clear();
       samples.length = 0;
-      completed = requestNumber = 0;
+      requestNumber = 0;
       lastCompleted = null;
       // Only the request table has a 31-day cutoff. Thread statistics cover the full rollout.
       let latest = -Infinity;
@@ -88,12 +109,11 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
         const at = turn.completed ?? turn.aborted ?? turn.started;
         if (at > +now) continue;
         // Never accumulate into the cached scan, which survives report refreshes.
-        const timing = { ...turn };
+        const { toolIntervals, ...timing } = turn;
         if (turn.completed) {
-          completed++;
           if (!lastCompleted || turn.completed > lastCompleted.completed) lastCompleted = timing;
         }
-        turns.set(id, { timing });
+        turns.set(id, { timing, modelMs:0, toolMs:toolDuration(toolIntervals) });
         if (at >= latest) {
           latest = at;
           latestTurns[session.id] = timing;
@@ -120,7 +140,8 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     },
     onSession(session) {
       if (latestTurns[session.id] || session.usage.total_tokens) {
-        const stats = summarizeRequests(samples, completed, session.usage, session.responses);
+        const stats = summarizeRequests(samples, turns, session.usage, requestNumber);
+        stats.active = Boolean(latestTurns[session.id]?.started && !latestTurns[session.id].completed);
         if (lastCompleted) stats.lastTurn = { duration:lastCompleted.duration, first:lastCompleted.first };
         turnStats[session.id] = stats;
         const last = stats.recent.at(-1);

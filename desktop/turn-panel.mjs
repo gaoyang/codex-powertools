@@ -25,6 +25,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       figcaption,footer {font-size:11px;color:var(--dim)}
       figcaption b {font-size:12px}
       svg {display:block;width:100%;margin:8px 0;cursor:crosshair;outline-offset:2px}
+      aside {display:flex;justify-content:space-between;gap:4px;margin-top:8px;color:var(--dim);font-size:11px}
       footer span {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
       footer span[hidden] {display:none}
       footer b {font-weight:550}
@@ -47,17 +48,21 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   const row = (key, value) => '<section>' + t(key) + '<b>' + value + '</b></section>';
 
   const count = n => n.toLocaleString(i18n.intlLocale);
-  function drawChart(points, live) {
+  function duration(ms) {
+    if (ms == null || ms < 1000) return seconds(ms);
+    const minutes = Math.floor(ms / 60000);
+    return (minutes ? i18n.t('sidebarQuota.minutes', { n:minutes }) + ' ' : '') +
+      Math.floor(ms / 1000 % 60) + i18n.t('overview.unit.second');
+  }
+  function drawChart(points) {
     const trend = $('#trend');
-    if (!points.length) {
+    if (points.length < 2) {
       trend.replaceChildren();
       return;
     }
-    const mean = live
-      ? points.reduce((sum, p) => sum + p.speed, 0) / points.length
-      : points.reduce((sum, p) => sum + p.output, 0) * 1000 / points.reduce((sum, p) => sum + p.duration, 0);
+    const mean = points.reduce((sum, p) => sum + p.output, 0) * 1000 / points.reduce((sum, p) => sum + p.duration, 0);
     const max = Math.max(1, ...points.map(p => p.speed)) * 1.12;
-    const x = i => points.length === 1 ? 128 : 7 + i * 242 / (points.length - 1);
+    const x = i => 7 + i * 242 / (points.length - 1);
     const y = (value, scale) => 84 - 76 * Math.min(1, value / scale);
 
     // Horizontal tangents at local extrema keep the curves within the measured range.
@@ -81,7 +86,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       return path;
     }
     const line = curve('speed', max);
-    const title = live ? t('liveTrend') : t('trend', { count:points.length });
+    const title = t('trend', { count:points.length });
     const average = t('mean', { rate:speed(mean) });
     const marker = color => `<g fill="var(--${color})"><circle r="7" opacity=".17"/><circle r="3.5" stroke="var(--surface)" stroke-width="1.5"/></g>`;
     trend.innerHTML = `<hr><figure>
@@ -98,18 +103,23 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         <path id="guide" d="M0 3V86" stroke="var(--dim)" opacity=".45" stroke-dasharray="2 3"/>
         ${marker('green')}${marker('blue')}
       </svg>
-      <footer><span>${t(live ? 'liveSpeed' : 'speed')} <b></b></span><span ${live ? 'hidden' : ''}>${t('cache')} <b></b></span></footer>
+      <footer><span>${t('speed')} <b></b></span><span>${t('cache')} <b></b></span></footer>
+      <aside><span></span><span></span><span></span></aside>
     </figure>`;
     const svg = $('svg');
     const [cacheDot, speedDot] = svg.querySelectorAll('g');
     const [rateLabel, cacheLabel] = trend.querySelectorAll('footer b');
+    const [output, latency, mode] = trend.querySelectorAll('aside span');
+    const clock = new Intl.DateTimeFormat(i18n.intlLocale, { timeStyle:'medium', hour12:false });
     let index = points.length - 1;
     function select(i, inspecting = true) {
       index = i;
       const p = points[i];
-      $('figcaption b').textContent = inspecting && !live ? t('point', { number:p.number }) : title;
-      const detail = live ? seconds(p.duration) : count(p.output) + ' tok · ' + seconds(p.duration);
-      $('figcaption span').textContent = inspecting ? detail : average;
+      $('figcaption b').textContent = inspecting ? t('point', { number:p.number }) : title;
+      $('figcaption span').textContent = inspecting ? clock.format(p.time) : average;
+      output.textContent = t('output') + ' ' + compact.format(p.output);
+      latency.textContent = 'TTFT ' + (p.first == null ? '—' : '≈' + seconds(p.first));
+      mode.textContent = t(p.streamed ? 'stream' : 'whole');
       rateLabel.textContent = speed(p.speed);
       cacheLabel.textContent = pct(p.cache);
       $('#guide').style.display = inspecting ? '' : 'none';
@@ -132,7 +142,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     select(points.length - 1, false);
   }
 
-  let id, rate, estimated, lastStats, lastLocale, samples, lastSample;
+  let id, rate, working, lastStats, lastLocale, lastWorking;
   const isOpen = () => panel.matches(':popover-open');
   function position() {
     if (!isOpen()) return;
@@ -150,29 +160,27 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     const stats = getStats(id);
     const header = $('header');
     header.textContent = t('stats');
-    if (estimated && rate >= 0.05) {
+    if (working && rate >= 0.05) {
       const current = document.createElement('span');
       current.textContent = t('live') + ' ' + speed(rate);
       header.append(current);
     }
     const history = stats?.recent ?? [];
-    const sample = history.length ? undefined : samples?.at(-1);
-    if (lastStats !== stats || lastLocale !== i18n.locale || sample !== lastSample) {
-      lastSample = sample;
+    if (lastStats !== stats || lastLocale !== i18n.locale || working !== lastWorking) {
+      lastWorking = working;
       lastStats = stats;
       lastLocale = i18n.locale;
       const last = history.at(-1);
-      $('#summary').innerHTML = stats ?
-        row('counts', count(stats.turns) + ' / ' + (stats.requests || !stats.tokens ? count(stats.requests) : '—')) +
-        row('tokens', `<span title="${count(stats.tokens)}">${compact.format(stats.tokens)}</span>`) + row('cache', pct(stats.cache)) +
-        row('average', speed(stats.average)) + row('peak', speed(stats.peak)) : '';
-      drawChart(sample ? samples : history, Boolean(sample));
-      $('#last').innerHTML = last ? '<hr>' + row('last', speed(last.speed)) +
-        row('output', count(last.output)) : '';
-      if (stats?.lastTurn) {
-        $('#last').insertAdjacentHTML('beforeend', row('turnFirst', seconds(stats.lastTurn.first)) +
-          row('totalTime', seconds(stats.lastTurn.duration)));
-      }
+      const turns = (stats?.turns ?? 0) + (working && !stats?.active ? 1 : 0);
+      const tokens = stats?.tokens ?? 0;
+      $('#summary').innerHTML =
+        row('counts', count(turns) + ' / ' + count(stats?.requests ?? 0)) +
+        row('tokens', `<span title="${count(tokens)}">${compact.format(tokens)}</span>`) +
+        row('average', speed(stats?.average)) + row('peak', speed(stats?.peak)) +
+        row('last', speed(last?.speed)) + row('cache', pct(stats?.cache));
+      drawChart(history);
+      $('#last').innerHTML = '<hr>' + row('modelTime', duration(stats?.modelMs)) +
+        row('toolTime', duration(stats?.toolMs)) + row('turnFirst', seconds(stats?.lastTurn?.first));
     }
     position();
   }
@@ -208,15 +216,12 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   }
   return {
     isOpen, stats: getStats,
-    update(threadId, value, estimate, trend) {
-      const stats = getStats(threadId);
-      const sampleChanged = !stats?.recent.length && trend?.at(-1) !== lastSample;
-      const changed = sampleChanged || id !== threadId || rate !== value || estimated !== estimate ||
-        lastStats !== stats || lastLocale !== i18n.locale;
-      samples = trend;
+    update(threadId, value, active) {
+      const changed = id !== threadId || rate !== value || working !== active ||
+        lastStats !== getStats(threadId) || lastLocale !== i18n.locale;
       id = threadId;
       rate = value;
-      estimated = estimate;
+      working = active;
       const title = t('stats');
       if (panel.getAttribute('aria-label') !== title) panel.setAttribute('aria-label', title);
       if (isOpen() && changed) render();

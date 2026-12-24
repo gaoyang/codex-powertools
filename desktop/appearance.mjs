@@ -716,6 +716,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   `;
   const rate = document.createElement('button');
   rate.type = 'button';
+  rate.hidden = rate.disabled = true;
   rate.style.cssText = 'font:inherit;color:inherit;border:none;border-radius:5px;background:transparent;cursor:pointer;padding:0 3px;margin-inline-start:-3px';
   const elapsed = document.createElement('span');
   timing.append(rate, elapsed);
@@ -723,9 +724,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     .cpt-turn-timing > button:is(:hover,:focus-visible,[aria-expanded=true]) {
       background:var(--color-token-list-hover-background,rgba(128,128,128,.12))!important
     }
-    .cpt-turn-timing > button:not(:empty)::before {
+    .cpt-turn-timing > button:not(:empty)::before {margin-inline-end:4px}
+    .cpt-turn-timing > button::before {
       content:"";display:inline-block;vertical-align:-2px;width:14px;height:14px;
-      margin-inline-end:4px;background:currentColor;
+      background:currentColor;
       mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3 18a10 10 0 1 1 18 0M12 14l5-6M5 13h1m6-7v1m6 6h1'/%3E%3Ccircle cx='12' cy='14' r='2.3'/%3E%3C/svg%3E") center/contain no-repeat
     }
   `;
@@ -744,13 +746,6 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   // Progress messages can stream while the final answer is still absent.
   // Keep only counts for the current thread, never message content.
-  function recordSpeed(speed, now) {
-    live.speed = speed;
-    if (speed > 0) {
-      live.trend.push({ speed, duration:Math.max(0, now - live.start) });
-      if (live.trend.length > 14) live.trend.shift();
-    }
-  }
   function onTimingMessage(event) {
     if (!live || event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
@@ -781,7 +776,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       live.samples.length = 0;
       live.sampled = now;
       if (elapsed >= 250) {
-        recordSpeed(last * 1000 / elapsed, now);
+        live.speed = last * 1000 / elapsed;
         drawTiming(live, true);
       }
       live.usageChanged = true;
@@ -814,18 +809,18 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       if (live.samples.length > 3) live.samples.shift();
       const tokens = live.samples.reduce((sum, s) => sum + s.tokens, 0);
       const ms = live.samples.reduce((sum, s) => sum + s.ms, 0);
-      recordSpeed(tokens * 1000 / ms, now);
+      live.speed = tokens * 1000 / ms;
     } else if (elapsed >= 900) live.samples.length = 0;
     live.sampled = now;
   }
   function drawTiming(values, estimated) {
-    const average = panel?.stats(timingId)?.average;
-    const speed = average ?? values.speed;
+    const speed = values.speed;
     const hasRate = speed >= 0.05;
     const label = hasRate ? '≈' + speed.toFixed(1) + ' tok/s' : '';
     if (rate.textContent !== label) {
       rate.textContent = label;
-      rate.setAttribute('data-pt-level', speed >= 60 ? 'normal' : speed >= 20 ? 'low' : 'critical');
+      if (!hasRate) rate.removeAttribute('data-pt-level');
+      else rate.setAttribute('data-pt-level', speed >= 60 ? 'normal' : speed >= 20 ? 'low' : 'critical');
     }
     let timeLabel = '';
     if (live) {
@@ -834,21 +829,21 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     } else if (values.duration >= 5) {
       timeLabel = tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s';
     }
-    if (rate.hidden !== !hasRate) {
-      rate.hidden = !hasRate;
-      rate.disabled = !hasRate;
-      if (!hasRate) panel?.close();
+    const showButton = hasRate || Boolean(live);
+    if (rate.hidden !== !showButton) {
+      rate.hidden = rate.disabled = !showButton;
+      if (!showButton) panel?.close();
     }
-    const text = hasRate && timeLabel ? ' · ' + timeLabel : timeLabel;
+    const text = showButton && timeLabel ? ' · ' + timeLabel : timeLabel;
     if (elapsed.textContent !== text) elapsed.textContent = text;
-    const hidden = !label && !text;
+    const hidden = !showButton && !text;
     if (timing.hidden !== hidden) timing.hidden = hidden;
-    const metric = average != null ? tr('turn.average', '会话均速') : tr('turn.liveSpeed', '估算速度');
-    const description = tr('turn.stats', '会话统计') + ' · ' + metric + ' ' + label;
+    const metric = estimated ? tr('turn.liveSpeed', '估算速度') : tr('turn.last', '最近请求速度');
+    const description = tr('turn.stats', '会话统计') + (label ? ' · ' + metric + ' ' + label : '');
     if (rate.getAttribute('aria-label') !== description) rate.setAttribute('aria-label', description);
-    const hint = average != null ? tr('turn.sessionHint', '会话均速') : tr('turn.estimate', '估算速度');
+    const hint = hasRate ? tr('turn.estimate', '估算速度') : description;
     if (rate.title !== hint) rate.title = hint;
-    panel?.update(timingId, values.speed, estimated, values.trend);
+    panel?.update(timingId, speed, Boolean(live));
   }
   function tick() {
     sampleReply(Date.now());
@@ -860,7 +855,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       clearInterval(timer);
       if (live.id === id && root && !working) {
         sampleReply(now);
-        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed, trend:live.trend });
+        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed });
         refreshTiming = true;
       }
       live = null;
@@ -872,14 +867,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (working) {
       if (!live) {
         pending.delete(id);
-        live = { id, speed:turn?.speed, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0, trend:[] };
+        live = { id, speed:turn?.speed, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0 };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) {
         live.start = turn.started;
         if (turn.speed != null && turn.speed !== live.logSpeed) {
           live.logSpeed = turn.speed;
-          if (!live.usageAt && !live.samples.length) recordSpeed(turn.speed, now);
+          if (!live.usageAt && !live.samples.length) live.speed = turn.speed;
         }
       }
       drawTiming(live, true);

@@ -114,12 +114,12 @@ test('request speeds survive cache reuse, deduplicate usage and include requests
   for (let i = 0; i < 2; ++i) {
     const { requests, latestTurns, turnStats } = await buildReport({ home, now, cache });
     assert.deepEqual(turnStats[id], {
-      turns:2, requests:4, tokens:400, cache:0.75, average:36, peak:60,
+      turns:3, active:true, modelMs:5000, toolMs:null, requests:4, tokens:400, cache:0.75, average:36, peak:60,
       lastTurn:{ duration:0, first:null },
       recent:[
-        { number:1, speed:60, cache:0.75, output:60, duration:1000 },
-        { number:2, speed:20, cache:0.75, output:60, duration:3000 },
-        { number:4, speed:60, cache:0.75, output:60, duration:1000 }
+        { number:1, time:+now-8000, first:250, streamed:false, speed:60, cache:0.75, output:60, duration:1000 },
+        { number:2, time:+now-5000, first:null, streamed:false, speed:20, cache:0.75, output:60, duration:3000 },
+        { number:4, time:+now-1000, first:null, streamed:false, speed:60, cache:0.75, output:60, duration:1000 }
       ]
     });
     assert.equal(requests.length, 4);
@@ -159,6 +159,7 @@ test('archived legacy turns keep their trend beyond the request window', async t
   assert.deepEqual(report.requests, []);
   const stats = report.turnStats[id];
   assert.equal(stats.tokens, 220);
+  assert.equal(stats.requests, 2);
   assert.deepEqual(stats.recent.map(p => [p.speed, p.cache]), [[60, .5], [50, .5]]);
   assert.equal(stats.turns, 2);
   assert.equal(stats.average, 55);
@@ -200,4 +201,43 @@ test('request trend excludes tool waits, falls back on buffered bursts and filte
   assert.equal(report.latestTurns[id].speed, 50);
   assert.equal(report.latestTurns[id].duration, 70010);
   assert.equal(report.latestTurns[id].first, 3000);
+});
+
+test('session speed prefers sustained streams while the chart tracks individual requests and overlapping tools', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-session-rate-'));
+  t.after(() => rm(home, { recursive:true, force:true }));
+  await mkdir(path.join(home, 'sessions'));
+  const id = '00000000-0000-4000-8000-000000000004';
+  const start = Date.parse('2026-12-01T02:00Z');
+  const row = (ms, type, payload) => JSON.stringify({ timestamp:new Date(start + ms), type, payload });
+  const usage = (ms, output) => row(ms, 'token_usage_record', {
+    thread_id:id, turn_id:'a', response_id:String(ms), usage:{ output_tokens:output, total_tokens:output }
+  });
+  const stream = (ms, from) => row(ms, 'event_msg', {
+    type:'item_completed', turn_id:'a', item:{ type:'AgentMessage' }, started_at_ms:start + from
+  });
+  await writeFile(path.join(home, 'sessions', 'rollout-' + id + '.jsonl'), [
+    row(0, 'session_meta', { id }),
+    row(0, 'event_msg', { type:'task_started', turn_id:'a' }),
+    usage(1000, 30),
+    row(1000, 'response_item', { type:'function_call', call_id:'x' }),
+    row(1200, 'response_item', { type:'custom_tool_call', call_id:'y' }),
+    row(3000, 'response_item', { type:'custom_tool_call_output', call_id:'y' }),
+    row(4000, 'response_item', { type:'function_call_output', call_id:'x' }),
+    stream(8900, 5000), usage(9000, 320),
+    stream(10900, 10000), usage(11000, 120),
+    row(11000, 'event_msg', { type:'task_complete', turn_id:'a', time_to_first_token_ms:200 })
+  ].join('\n'));
+  const report = await buildReport({ home, now:new Date(start + 12000) });
+  const stats = report.turnStats[id];
+  assert.equal(stats.turns, 1);
+  assert.equal(stats.requests, 3);
+  assert.equal(stats.toolMs, 3000);
+  assert.equal(stats.modelMs, 8000);
+  assert.equal(stats.average, 80);
+  assert.equal(stats.peak, 80);
+  assert.equal(report.latestTurns[id].speed, 120);
+  assert.deepEqual(stats.recent.map(p => [p.speed, p.streamed, p.first, p.time - start]), [
+    [30, false, 200, 1000], [80, true, 1000, 9000], [120, true, 1000, 11000]
+  ]);
 });
