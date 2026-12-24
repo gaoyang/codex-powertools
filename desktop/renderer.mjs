@@ -759,7 +759,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view, mergedReport(), i18n);
   const agy = payload.agyAvailable && typeof installAgyMentions === 'function' ? installAgyMentions(i18n) : null;
-  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow,agy,payload.agyDetected);
+  const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow,agy,payload.agyDetected,currentReport.latestTurns);
   appearance.syncCodexMentions(payload.codexMentions);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
@@ -934,6 +934,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   const ringTimer = setInterval(syncRing, 15000);
   const api = {
     agy,
+    needsTimingRefresh: appearance.needsTimingRefresh,
     syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
@@ -945,6 +946,7 @@ export function installSidebar(payload, installRecords, installAppearance, mount
       const previousLimit = latestDate();
       report = next;
       currentReport = nextCurrent;
+      appearance.setTurns(currentReport.latestTurns);
       api.generatedAt = report.generatedAt;
       api.currentGeneratedAt = currentReport.generatedAt;
       if (datePicker.matches(':popover-open') && latestDate() !== previousLimit) {

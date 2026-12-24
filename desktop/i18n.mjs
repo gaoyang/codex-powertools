@@ -85,6 +85,8 @@ export const MESSAGES = {
     'turn.speed': '整轮均速',
     'turn.first': '首 Token 延迟',
     'turn.duration': '整轮耗时',
+    'turn.running': '本轮已用',
+    'turn.estimate': '根据可见回复或已记录的输出估算，暂停输出时保留最近速度。完成后显示含工具等待的整轮均速。',
     'turn.hint': '同一轮的请求共享这三项指标。均速为整轮输出 Token 数除以总耗时，包含工具等待时间。',
 
     'requests.sectionAria': '请求记录',
@@ -349,6 +351,8 @@ export const MESSAGES = {
     'turn.speed': 'Turn avg.',
     'turn.first': 'TTFT',
     'turn.duration': 'Turn time',
+    'turn.running': 'Elapsed',
+    'turn.estimate': 'Estimated from visible text or logged output. Pauses retain the last rate. The final average includes tool waits.',
     'turn.hint': 'Requests in a turn share these three metrics. Average speed divides all output tokens by turn duration, including tool waits.',
 
     'requests.sectionAria': 'Request logs',

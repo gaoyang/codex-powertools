@@ -112,12 +112,13 @@ test('turn timing shares deduplicated output, survives cache reuse and excludes 
   ].join('\n'));
   const cache = new Map();
   for (let i = 0; i < 2; ++i) {
-    const { requests } = await buildReport({ home, now, cache });
+    const { requests, latestTurns } = await buildReport({ home, now, cache });
     assert.equal(requests.length, 4);
     assert.equal(requests[0].turn, undefined);
     assert.equal(requests[1].turn.speed, undefined);
     assert.equal(requests[1].turn.first, null);
-    assert.deepEqual(requests[2].turn, { completed:+now-5000, first:250, duration:4000, speed:30 });
+    assert.deepEqual(requests[2].turn, { started:+now-9000, completed:+now-5000, first:250, duration:4000, speed:30 });
     assert.deepEqual(requests[3].turn, requests[2].turn);
+    assert.deepEqual(latestTurns[id], { started:+now-2000, speed:60 });
   }
 });

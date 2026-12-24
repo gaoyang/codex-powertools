@@ -106,10 +106,13 @@ async function readUsageFile(file, fileId, needle, now) {
     if (needle && !match) match = messageText(row).toLocaleLowerCase().includes(needle);
     if (row.type === 'turn_context' && typeof p.model === 'string') s.model = p.model;
     if (row.type === 'event_msg' && typeof p.turn_id === 'string' && p.turn_id) {
+      if (p.type === 'task_started') turns.set(p.turn_id, { started: time });
+      if (p.type === 'turn_aborted') turns.set(p.turn_id, { aborted: time });
       if (p.type === 'task_complete') {
         const duration = Number.isSafeInteger(p.duration_ms) && p.duration_ms >= 0 ? p.duration_ms : null;
         const first = p.time_to_first_token_ms;
         turns.set(p.turn_id, {
+          started: turns.get(p.turn_id)?.started ?? (duration == null ? null : time - duration),
           completed: time, duration,
           first: Number.isSafeInteger(first) && first >= 0 && (duration == null || first <= duration) ? first : null
         });

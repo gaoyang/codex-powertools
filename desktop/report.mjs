@@ -7,6 +7,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   const daily = dailyActivity();
   const pathsSeen = new Set();
   const requests = [];
+  const latestTurns = Object.create(null);
   // Each file emits its turns before its deduplicated response records.
   const turns = new Map();
   const activityEvents = [];
@@ -17,14 +18,19 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   recent.setDate(recent.getDate() - 30);
   const result = await scan({
     home, homes, now, cache,
-    onTurns(events) {
+    onTurns(events, session) {
       turns.clear();
+      let latest = -Infinity;
       for (const [id, turn] of events) {
-        const at = turn.completed;
+        const at = turn.completed ?? turn.aborted ?? turn.started;
         if (at < +recent || at > +now) continue;
         // Never accumulate into the cached scan, which survives report refreshes.
         const timing = { ...turn };
         turns.set(id, { timing, output: 0 });
+        if (at >= latest) {
+          latest = at;
+          latestTurns[session.id] = timing;
+        }
       }
     },
     onUsage(record, session) {
@@ -36,14 +42,15 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
       const turn = entry?.timing;
       if (turn) {
         entry.output += record.u.output_tokens;
-        if (turn.duration > 0) turn.speed = entry.output * 1000 / turn.duration;
+        const elapsed = turn.completed ? turn.duration : record.time - turn.started;
+        if (elapsed > 0) turn.speed = entry.output * 1000 / elapsed;
       }
       if (record.time < +recent) return;
       usage.push([record, session.project]);
       if (record.legacy) return;
       threads.set(session.id, { id: session.id, title: session.title, project: basename(session.project) });
       const { time, responseId, model, u } = record;
-      requests.push({ time, ...(turn ? { turn } : {}), id: responseId, thread: session.id, model: model || '未知模型',
+      requests.push({ time, ...(turn?.completed ? { turn } : {}), id: responseId, thread: session.id, model: model || '未知模型',
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens, total: u.total_tokens });
     },
     onQuota(sample) {
@@ -82,5 +89,5 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   }
   return { quota, limits: [...limits.values()].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)),
     generatedAt: result.generatedAt, periods, days, activityEvents:activityEvents.sort((a,b) => a[0] - b[0]), requests: requests.reverse(),
-    threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
+    latestTurns, threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
 }

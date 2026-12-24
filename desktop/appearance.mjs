@@ -1,5 +1,5 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false, latestTurns = {}) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
@@ -701,6 +701,92 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
   }
 
+  const timing = document.createElement('div');
+  timing.className = 'cpt-turn-timing';
+  timing.style.cssText = 'flex:none;width:100%;text-align:end;padding:2px 8px;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--color-text-secondary,inherit);overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+  let timer, live, refreshTiming = false;
+  const pending = new Map();
+  // Only sample the visible reply. Keep counts and timestamps, never the text.
+  function replySize() {
+    const replies = document.querySelectorAll('[data-turn-response="answer"],[data-local-conversation-final-assistant],[data-message-author-role="assistant"]');
+    for (let i = replies.length - 1; i >= 0; --i) {
+      const node = replies[i];
+      if (!node.checkVisibility() || node.closest('[inert]')) continue;
+      const text = node.textContent;
+      const wide = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0;
+      return { key:node.getAttribute('data-transcript-key') || node.getAttribute('data-message-id') || node, size:wide + (text.length - wide) / 4 };
+    }
+    return { key:null, size:0 };
+  }
+  function sampleReply(now) {
+    const next = replySize();
+    const delta = next.size - (next.key === live.reply.key ? live.reply.size : 0);
+    const elapsed = now - live.sampled;
+    if (delta > 0 && elapsed > 0) {
+      live.samples.push({ tokens:delta, ms:Math.max(250, elapsed) });
+      if (live.samples.length > 3) live.samples.shift();
+      const tokens = live.samples.reduce((sum, s) => sum + s.tokens, 0);
+      const ms = live.samples.reduce((sum, s) => sum + s.ms, 0);
+      live.speed = tokens * 1000 / ms;
+    } else if (elapsed >= 900) live.samples.length = 0;
+    live.reply = next;
+    live.sampled = now;
+  }
+  function drawTiming(values, estimated) {
+    const parts = [];
+    if (values.speed != null) parts.push((estimated ? '≈' : '') + values.speed.toFixed(1) + ' tok/s');
+    if (values.first != null) parts.push(tr('turn.first', '首 Token 延迟') + ' ' + (values.first / 1000).toFixed(2) + ' s');
+    if (values.duration != null) parts.push(tr('turn.duration', '整轮耗时') + ' ' + (values.duration / 1000).toFixed(2) + ' s');
+    else if (live) {
+      const seconds = Math.max(0, Math.floor((Date.now() - live.start) / 1000));
+      parts.push(tr('turn.running', '本轮已用') + ' ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+    }
+    const text = parts.join(' · ');
+    if (timing.textContent !== text) timing.textContent = text;
+    const hint = estimated ? tr('turn.estimate', '按可见回复估算，暂停输出时保留最近速度。') : tr('turn.hint', '均速包含工具等待时间');
+    if (timing.title !== hint) timing.title = hint;
+  }
+  function tick() {
+    sampleReply(Date.now());
+    drawTiming(live, true);
+  }
+  function syncTiming(root, id, working) {
+    const now = Date.now();
+    if (live && (live.id !== id || !working || !root)) {
+      clearInterval(timer);
+      if (live.id === id && root && !working) {
+        sampleReply(now);
+        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed });
+        refreshTiming = true;
+      }
+      live = null;
+    }
+    if (!root || !id) return timing.remove();
+    const turn = latestTurns[id];
+    if (working) {
+      if (!live) {
+        pending.delete(id);
+        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[] };
+        timer = setInterval(tick, 1000);
+      }
+      if (turn?.started && !turn.completed) {
+        live.start = turn.started;
+        if (live.samples.length === 0 && turn.speed != null) live.speed = turn.speed;
+      }
+      drawTiming(live, true);
+    } else {
+      // The stop button disappears before task_complete reaches the report.
+      const fallback = pending.get(id);
+      if (turn?.completed && turn.completed >= (fallback?.observed ?? 0) &&
+          (turn.duration != null || turn.first != null || turn.speed != null)) {
+        pending.delete(id);
+        drawTiming(turn, false);
+      } else if (fallback) drawTiming(fallback, true);
+      else return timing.remove();
+    }
+    if (timing.parentNode !== root) root.append(timing);
+  }
+
   function sync() {
     if (!attached) return;
     const settingsVisible = view.host.isConnected && !view.querySelector('#settings').hidden;
@@ -711,6 +797,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const running = rows.filter(row => states.get(threadKey(row))?.state?.working);
     if (menuRow) syncThreads(rows, states);
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
+    const activeRow = rows.find(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
+    const rawId = activeRow?.getAttribute('data-app-action-sidebar-thread-id');
+    const activeId = rawId?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] ?? rawId;
+    let timingRoot, timingWorking;
     const effectButtons = new Map();
     const selectedEffect = settings.composerEffect;
     const idleEffectEnabled = settings.composerEffectEnabled && effects.has(selectedEffect);
@@ -723,12 +813,19 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const chat = root.matches(chatRoot);
       const working = Boolean(visibleMatch(root, stop) || visibleMatch(root, stopAction)) ||
         (!chat && active && root.matches(composerRoot) && root.dataset.composerPlacement !== 'home');
+      const showTiming = activeId && !timingRoot && !chat && root.dataset.composerPlacement !== 'home';
       const beam = settings.composer && (working || force.composer);
-      if (!beam && (!idleEffectEnabled || working)) continue;
+      const idle = idleEffectEnabled && !working;
+      if (!showTiming && !beam && !idle) continue;
       // Layout transitions can leave a hidden surface before the live editor.
       const nativeInput = visibleMatch(root, codexEditor) ?? visibleMatch(root, sharedEditor);
       const input = nativeInput ?? visibleMatch(root, editor);
       if (!input) continue;
+      if (showTiming) {
+        timingRoot = root;
+        timingWorking = working || active;
+      }
+      if (!beam && !idle) continue;
       const surface = input.closest(composerSurface);
       const frame = surface && getComputedStyle(surface).borderRadius !== '0px' ? surface :
         input.closest('[data-composer-body]') || input.closest('[data-composer-input]') || root;
@@ -738,6 +835,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         effectButtons.set(frame,visibleMatch(root, send) ?? visibleMatch(root, primaryAction) ?? null);
       }
     }
+    syncTiming(timingRoot, activeId, timingWorking);
     if (settings.sidebar) {
       for (const row of running) wanted.set(row,'sidebar');
       for (const item of shortcuts.values()) {
@@ -1023,6 +1121,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   view.querySelector('#sidebar-style').onchange = e => save('sidebarStyle',e.target.value);
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
   function dispose() {
+    clearInterval(timer);
+    timing.remove();
     cancelSampleAnim();
     window.removeEventListener('storage',storage);
     releaseWebglGuard();
@@ -1045,5 +1145,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     window.addEventListener('storage',storage);
     attached = true;
   }
-  return { attach, sync, syncCodexMentions, repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
+  return { attach, sync, syncCodexMentions,
+    needsTimingRefresh: () => refreshTiming,
+    setTurns(turns) { latestTurns = turns ?? {}; refreshTiming = false; },
+    repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

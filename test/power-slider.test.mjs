@@ -113,6 +113,7 @@ function createMockEnv() {
       if (contains) return this.className.includes(' ' + contains[1]);
       if (sel === 'textarea,[contenteditable="true"]') return this.tagName === 'TEXTAREA' || this.getAttribute('contenteditable') === 'true';
       if (sel === '[data-composer-markdown],.ProseMirror') return this.hasAttribute('data-composer-markdown') || this.className.split(/\s+/).includes('ProseMirror');
+      if (sel.startsWith('[data-turn-response=')) return this.getAttribute('data-turn-response') === 'answer';
       if (sel === '[role="status"][aria-label]') return this.getAttribute('role') === 'status' && this.hasAttribute('aria-label');
       if (sel.startsWith('button.')) return this.tagName === 'BUTTON' &&
         sel.split('.').slice(1).every(name => this.className.split(/\s+/).includes(name));
@@ -1396,4 +1397,62 @@ test('reverse switch follows CDP availability and explains how to enable it', t 
   assert.equal(toggle.checked, false);
   assert.match(hint.textContent, /开启 CDP 端口/);
   app.dispose();
+});
+
+test('composer timer follows the active thread and replaces elapsed time with completed metrics', t => {
+  const { doc, view } = composerEnv(t);
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  row.setAttribute('data-app-action-sidebar-thread-id', 'a');
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  row.append(spinner);
+  doc.body.append(row, root);
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }));
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval'], now:Date.now() });
+    app.setTurns({ a:{ started:Date.now()-65000 } });
+    app.sync();
+    const badge = root.children.find(el => el.className === 'cpt-turn-timing');
+    assert.match(badge.textContent, /1:05/);
+    const reply = doc.createElement('div');
+    reply.setAttribute('data-turn-response', 'answer');
+    reply.textContent = '这是一次速度测试';
+    doc.body.append(reply);
+    t.mock.timers.tick(1000);
+    assert.equal(badge.textContent, '≈8.0 tok/s · 本轮已用 1:06');
+    t.mock.timers.tick(1000);
+    assert.equal(badge.textContent, '≈8.0 tok/s · 本轮已用 1:07');
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    assert.equal(badge.isConnected, true);
+    assert.equal(badge.textContent, '≈8.0 tok/s · 整轮耗时 67.00 s');
+    app.setTurns({ a:{ completed:Date.now()-90000, duration:500 } });
+    app.sync();
+    assert.equal(badge.textContent, '≈8.0 tok/s · 整轮耗时 67.00 s');
+    app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(badge.textContent, '23.5 tok/s · 首 Token 延迟 0.45 s · 整轮耗时 66.00 s');
+    row.setAttribute('data-app-action-sidebar-thread-id', 'b');
+    app.sync();
+    assert.equal(badge.isConnected, false);
+    t.mock.timers.tick(60000);
+    row.setAttribute('data-app-action-sidebar-thread-id', 'a');
+    app.sync();
+    assert.equal(badge.isConnected, true);
+    assert.match(badge.textContent, /23\.5 tok\/s/);
+    row.append(spinner);
+    app.sync();
+    assert.equal(badge.textContent, '本轮已用 0:00');
+  } finally { app.dispose(); }
 });

@@ -49,7 +49,7 @@ export function probeSidebar(expected) {
   existing.syncLocale?.(expected.codexLocale);
   existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
-  return { mounted: true, visible: existing.visible(), upToDate, action, cycle: existing.syncCycle?.(expected.cycleResult) };
+  return { mounted: true, visible: existing.visible(), upToDate, refreshTiming: existing.needsTimingRefresh?.(), action, cycle: existing.syncCycle?.(expected.cycleResult) };
 }
 
 export async function createSidebarMounter(values = {}) {
@@ -92,8 +92,8 @@ export async function createSidebarMounter(values = {}) {
   let report, currentReport;
   let refreshPromise;
   let lastMountedKey = '';
-  async function ensureReports() {
-    if (report && nowFn().getTime() - Date.parse(report.generatedAt) < 30000) return;
+  async function ensureReports(force = false) {
+    if (!force && report && nowFn().getTime() - Date.parse(report.generatedAt) < 30000) return;
     if (!refreshPromise) {
       refreshPromise = (async () => {
         const homes = await resolveHomes(currentHome, home);
@@ -117,8 +117,8 @@ export async function createSidebarMounter(values = {}) {
   async function mountOnce(port = values.port) {
     await ensureReports();
     const codexLocale = await detectLocale();
-    const key = `${report.generatedAt}|${currentReport.generatedAt}`;
-    if (lastMountedKey === key) {
+    const reportKey = () => `${report.generatedAt}|${currentReport.generatedAt}`;
+    if (lastMountedKey === reportKey()) {
       const probe = await runPages(port, probeSidebar, {
         instance,
         generatedAt: report.generatedAt,
@@ -131,7 +131,8 @@ export async function createSidebarMounter(values = {}) {
       for (const result of probe) {
         if (result.action) void values.updates?.action(result.action.command, result.action.target);
       }
-      if (probe.length && probe.every(r => r.upToDate)) { tickCycles(probe); return probe; }
+      if (probe.some(r => r.refreshTiming)) await ensureReports(true);
+      else if (probe.length && probe.every(r => r.upToDate)) { tickCycles(probe); return probe; }
     }
     const payload = {
       instance,
@@ -156,7 +157,7 @@ export async function createSidebarMounter(values = {}) {
       if (result.action) void values.updates?.action(result.action.command, result.action.target);
     }
     tickCycles(results);
-    lastMountedKey = key;
+    lastMountedKey = reportKey();
     return results;
   }
   mountOnce.warmup = () => ensureReports().catch(() => {});

@@ -148,3 +148,29 @@ test('sidebar entry follows More across rerenders and falls back to the last des
   assert.equal(anchor.nextElementSibling, entry);
   assert.equal(entry.firstElementChild, entryIcon);
 });
+
+test('turn completion refreshes the report on the next probe and resumes normal caching', async () => {
+  let clock = Date.parse('2026-12-02T00:00:00Z');
+  let refreshTiming = false;
+  const sent = [];
+  const mount = await createSidebarMounter({
+    home: '/tmp/codex-single',
+    localHomes: async home => [home],
+    readCodexLocale: async () => 'en',
+    now: () => new Date(clock),
+    buildReport: async ({ now }) => ({ generatedAt: now.toISOString() }),
+    runOnPages: async (_port, fn, payload) => {
+      if (fn === probeSidebar) return [{ upToDate:true, refreshTiming }];
+      sent.push(payload.report.generatedAt);
+      refreshTiming = false;
+      return [{ mounted:true }];
+    }
+  });
+  await mount();
+  clock += 5000;
+  refreshTiming = true;
+  await mount();
+  clock += 5000;
+  await mount();
+  assert.deepEqual(sent, ['2026-12-02T00:00:00.000Z', '2026-12-02T00:00:05.000Z']);
+});
