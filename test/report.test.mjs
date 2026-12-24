@@ -91,7 +91,7 @@ test('custom dates include both local days and can reach beyond recent request h
   assert.equal(year.totals.tokens, 47);
 });
 
-test('turn timing shares deduplicated output, survives cache reuse and excludes unfinished turns', async t => {
+test('request speeds survive cache reuse, deduplicate usage and include requests from active turns', async t => {
   const home = await mkdtemp(path.join(tmpdir(), 'codex-turn-'));
   t.after(() => rm(home, { recursive:true, force:true }));
   await mkdir(path.join(home, 'sessions'));
@@ -114,14 +114,19 @@ test('turn timing shares deduplicated output, survives cache reuse and excludes 
   for (let i = 0; i < 2; ++i) {
     const { requests, latestTurns, turnStats } = await buildReport({ home, now, cache });
     assert.deepEqual(turnStats[id], {
-      turns:2, requests:4, tokens:400, cache:0.75, average:30, peak:30,
-      recent:[{ number:1, speed:30, cache:0.75, output:120, first:250, duration:4000 }]
+      turns:2, requests:4, tokens:400, cache:0.75, average:36, peak:60,
+      lastTurn:{ duration:0, first:null },
+      recent:[
+        { number:1, speed:60, cache:0.75, output:60, duration:1000 },
+        { number:2, speed:20, cache:0.75, output:60, duration:3000 },
+        { number:4, speed:60, cache:0.75, output:60, duration:1000 }
+      ]
     });
     assert.equal(requests.length, 4);
     assert.equal(requests[0].turn, undefined);
-    assert.equal(requests[1].turn.speed, undefined);
+    assert.deepEqual(requests.map(r => r.speed), [60, undefined, 20, 60]);
     assert.equal(requests[1].turn.first, null);
-    assert.deepEqual(requests[2].turn, { started:+now-9000, completed:+now-5000, first:250, duration:4000, speed:30 });
+    assert.deepEqual(requests[2].turn, { started:+now-9000, completed:+now-5000, first:250, duration:4000 });
     assert.deepEqual(requests[3].turn, requests[2].turn);
     assert.deepEqual(latestTurns[id], { started:+now-2000, speed:60 });
   }
@@ -154,7 +159,45 @@ test('archived legacy turns keep their trend beyond the request window', async t
   assert.deepEqual(report.requests, []);
   const stats = report.turnStats[id];
   assert.equal(stats.tokens, 220);
-  assert.deepEqual(stats.recent.map(p => [p.speed, p.cache, p.first]), [[30, .5, null], [50, .5, null]]);
+  assert.deepEqual(stats.recent.map(p => [p.speed, p.cache]), [[60, .5], [50, .5]]);
   assert.equal(stats.turns, 2);
-  assert.equal(stats.average, 110 / 3);
+  assert.equal(stats.average, 55);
+});
+
+test('request trend excludes tool waits, falls back on buffered bursts and filters isolated peaks', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-speed-'));
+  t.after(() => rm(home, { recursive:true, force:true }));
+  await mkdir(path.join(home, 'sessions'));
+  const id = '00000000-0000-4000-8000-000000000003';
+  const start = Date.parse('2026-02-01T00:00Z');
+  const rows = [];
+  function add(offset, type, payload) {
+    rows.push(JSON.stringify({ type, timestamp:new Date(start + offset), payload }));
+  }
+  function usage(offset, output) {
+    add(offset, 'token_usage_record', { thread_id:id, turn_id:'a', response_id:String(offset),
+      usage:{ output_tokens:output, total_tokens:output } });
+  }
+  add(0, 'session_meta', { id });
+  add(0, 'event_msg', { type:'task_started', turn_id:'a' });
+  add(4500, 'event_msg', { type:'item_completed', turn_id:'a', item:{ type:'AgentMessage' }, started_at_ms:start+3000 });
+  usage(5000, 100);
+  add(35000, 'response_item', { type:'custom_tool_call_output' });
+  usage(36000, 50);
+  add(55900, 'event_msg', { type:'item_completed', turn_id:'a', item:{ type:'AgentMessage' }, started_at_ms:start+55000 });
+  usage(56000, 1000);
+  for (let i = 1; i <= 13; i++) usage(56000 + 1000*i, 50);
+  usage(70000, 2000);
+  add(70010, 'event_msg', { type:'task_complete', turn_id:'a', duration_ms:70010, time_to_first_token_ms:3000 });
+  await writeFile(path.join(home, 'sessions', 'rollout-' + id + '.jsonl'), rows.join('\n'));
+  const report = await buildReport({ home, now:new Date(start+80000) });
+  const stats = report.turnStats[id];
+  assert.deepEqual(report.requests.slice(-3).map(r => r.speed), [50,50,50]);
+  assert.equal(stats.average, 50);
+  assert.equal(stats.peak, 50);
+  assert.equal(stats.recent.length, 14);
+  assert.equal(stats.recent.at(-1).number, 16);
+  assert.equal(report.latestTurns[id].speed, 50);
+  assert.equal(report.latestTurns[id].duration, 70010);
+  assert.equal(report.latestTurns[id].first, 3000);
 });

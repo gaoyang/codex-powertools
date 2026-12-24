@@ -41,7 +41,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     </style>
     <article><header></header><div id="summary"></div><div id="trend"></div><div id="last"></div></article>`;
   const $ = selector => view.querySelector(selector);
-  const speed = value => value == null ? '—' : value.toFixed(1) + ' tok/s';
+  const speed = value => value == null ? '—' : '≈' + value.toFixed(1) + ' tok/s';
   const pct = value => value == null ? '—' : (100 * value).toFixed(1) + '%';
   const seconds = value => value == null ? '—' : (value / 1000).toFixed(2) + ' s';
   const row = (key, value) => '<section>' + t(key) + '<b>' + value + '</b></section>';
@@ -53,7 +53,9 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       trend.replaceChildren();
       return;
     }
-    const mean = points.reduce((sum, p) => sum + p.speed, 0) / points.length;
+    const mean = live
+      ? points.reduce((sum, p) => sum + p.speed, 0) / points.length
+      : points.reduce((sum, p) => sum + p.output, 0) * 1000 / points.reduce((sum, p) => sum + p.duration, 0);
     const max = Math.max(1, ...points.map(p => p.speed)) * 1.12;
     const x = i => points.length === 1 ? 128 : 7 + i * 242 / (points.length - 1);
     const y = (value, scale) => 84 - 76 * Math.min(1, value / scale);
@@ -150,7 +152,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     header.textContent = t('stats');
     if (estimated && rate >= 0.05) {
       const current = document.createElement('span');
-      current.textContent = '≈' + speed(rate);
+      current.textContent = speed(rate);
       header.append(current);
     }
     const history = stats?.recent ?? [];
@@ -166,7 +168,11 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         row('average', speed(stats.average)) + row('peak', speed(stats.peak)) : '';
       drawChart(sample ? samples : history, Boolean(sample));
       $('#last').innerHTML = last ? '<hr>' + row('last', speed(last.speed)) +
-        row('output', count(last.output)) + row('first', seconds(last.first)) + row('totalTime', seconds(last.duration)) : '';
+        row('output', count(last.output)) : '';
+      if (stats?.lastTurn) {
+        $('#last').insertAdjacentHTML('beforeend', row('turnFirst', seconds(stats.lastTurn.first)) +
+          row('totalTime', seconds(stats.lastTurn.duration)));
+      }
     }
     position();
   }
@@ -197,7 +203,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     document.removeEventListener('scroll', position, true);
   }
   return {
-    stats: getStats,
+    isOpen, stats: getStats,
     update(threadId, value, estimate, trend) {
       const stats = getStats(threadId);
       const sampleChanged = !stats?.recent.length && trend?.at(-1) !== lastSample;

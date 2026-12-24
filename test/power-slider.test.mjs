@@ -1500,7 +1500,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badgeText(), '23.5 tok/s · TTFT 0.45 s · 总 66.00 s');
+    assert.equal(badgeText(), '≈23.5 tok/s · TTFT 0.45 s · 总 66.00 s');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
@@ -1512,12 +1512,11 @@ test('composer timer follows the active thread and replaces elapsed time with co
     assert.match(badgeText(), /23\.5 tok\/s/);
     row.append(spinner);
     app.sync();
-    assert.equal(badgeText(), '');
-    assert.equal(badge.hidden, true);
+    assert.equal(badgeText(), '≈23.5 tok/s');
     notify('item/agentMessage/delta', { threadId:'b', delta:'其他会话' });
     notify('item/commandExecution/outputDelta', { delta:'工具日志' });
     t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '1 s');
+    assert.equal(badgeText(), '≈23.5 tok/s · 1 s');
     const tokenUsage = { total:{ outputTokens:1000 }, last:{ outputTokens:21 } };
     notify('thread/tokenUsage/updated', { tokenUsage });
     assert.equal(badgeText(), '≈21.0 tok/s · 1 s');
@@ -1538,5 +1537,10 @@ test('composer timer follows the active thread and replaces elapsed time with co
     notify('item/agentMessage/delta', { delta:'测'.repeat(120) });
     t.mock.timers.tick(1000);
     assert.equal(badge.children[0].getAttribute('data-pt-level'), 'normal');
+    t.mock.timers.tick(9000);
+    notify('item/completed', { item:{ type:'commandExecution' } });
+    t.mock.timers.tick(2000);
+    notify('thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:1150 }, last:{ outputTokens:60 } } });
+    assert.equal(badgeText(), '≈30.0 tok/s · 16 s');
   } finally { app.dispose(); }
 });

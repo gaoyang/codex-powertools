@@ -756,7 +756,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (data?.type !== 'mcp-notification' || data.params?.threadId !== live.id) return;
     const { method, params } = data;
     if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') {
-      if (typeof params.delta === 'string') live.streamTokens += estimateTokens(params.delta);
+      if (typeof params.delta === 'string' && params.delta) {
+        live.streamStart ??= Date.now();
+        live.streamTokens += estimateTokens(params.delta);
+      }
+    } else if (method === 'item/completed' && ['commandExecution','mcpToolCall','dynamicToolCall','fileChange','webSearch'].includes(params.item?.type)) {
+      live.toolEnded = Date.now();
     } else if (method === 'thread/tokenUsage/updated') {
       const usage = params.tokenUsage;
       const total = usage?.total?.outputTokens;
@@ -764,14 +769,21 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       if (!Number.isSafeInteger(total) || !Number.isSafeInteger(last) || last <= 0 || total < last) return;
       if (live.total != null && total <= live.total) return;
       const now = Date.now();
-      const elapsed = now - (live.usageAt ?? live.start);
-      const output = live.total == null ? last : total - live.total;
+      const whole = now - Math.max(live.usageAt ?? live.start, live.toolEnded ?? 0);
+      const stream = now - live.streamStart;
+      const buffered = stream < 1500 && stream < whole * 0.06 && last >= 500;
+      const elapsed = stream >= 500 && stream <= whole && last >= 20 && !buffered ? stream : whole;
       live.total = total;
       live.usageAt = now;
-      if (elapsed > 0 && !live.streamTokens && !live.samples.length) {
-        recordSpeed(output * 1000 / elapsed, now);
+      live.streamStart = undefined;
+      live.streamTokens = 0;
+      live.samples.length = 0;
+      live.sampled = now;
+      if (elapsed >= 250) {
+        recordSpeed(last * 1000 / elapsed, now);
         drawTiming(live, true);
       }
+      live.usageChanged = true;
     }
   }
   // Fallback for clients that only expose the rendered response.
@@ -808,7 +820,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function drawTiming(values, estimated) {
     const speed = values.speed;
     const hasRate = speed >= 0.05;
-    const label = hasRate ? (estimated ? '≈' : '') + speed.toFixed(1) + ' tok/s' : '';
+    const label = hasRate ? '≈' + speed.toFixed(1) + ' tok/s' : '';
     if (rate.textContent !== label) {
       rate.textContent = label;
       rate.setAttribute('data-pt-level', speed >= 60 ? 'normal' : speed >= 20 ? 'low' : 'critical');
@@ -854,7 +866,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (working) {
       if (!live) {
         pending.delete(id);
-        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0, trend:[] };
+        live = { id, speed:turn?.speed, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0, trend:[] };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) {
@@ -876,7 +888,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       else {
         const stats = panel?.stats(id);
         const last = stats?.recent.at(-1);
-        if (last) drawTiming(last, false);
+        if (last) drawTiming({ speed:last.speed, ...stats.lastTurn }, false);
         else if (stats?.tokens) drawTiming({ summaryOnly:true }, false);
         else return removeTiming();
       }
@@ -1254,7 +1266,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     attached = true;
   }
   return { attach, sync, syncCodexMentions,
-    needsTimingRefresh: () => settings.turnTiming && refreshTiming,
-    setTurns(turns) { latestTurns = turns ?? {}; refreshTiming = false; },
+    needsTimingRefresh: () => settings.turnTiming && (refreshTiming || Boolean(live?.usageChanged && panel?.isOpen())),
+    setTurns(turns) {
+      latestTurns = turns ?? {};
+      refreshTiming = false;
+      if (live) live.usageChanged = false;
+    },
     repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

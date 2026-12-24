@@ -56,8 +56,8 @@ export function installRecords(view, report, i18n) {
       row.append(date,modelCell);
       const hit = r.input ? (r.cached/r.input*100).toFixed(1)+'%' : '—';
       for (const v of [number.format(r.input),number.format(r.cached),hit,number.format(r.output),number.format(r.total)]) row.append(el('td',v,'numeric'));
-      const speed = r.turn?.speed;
-      for (const value of [speed == null ? '—' : speed.toFixed(1) + ' tok/s', seconds(r.turn?.first), seconds(r.turn?.duration)]) {
+      const speed = r.speed;
+      for (const value of [speed == null ? '—' : '≈' + speed.toFixed(1) + ' tok/s', seconds(r.turn?.first), seconds(r.turn?.duration)]) {
         row.append(el('td', value, 'numeric'));
       }
       if (r.cacheDrop) {
