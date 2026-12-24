@@ -82,6 +82,10 @@ export const MESSAGES = {
     'table.modelThread': '模型 / 会话',
     'table.cacheRead': '缓存读取',
     'table.hitRate': '命中率',
+    'turn.speed': '整轮均速',
+    'turn.first': '首 Token 延迟',
+    'turn.duration': '整轮耗时',
+    'turn.hint': '同一轮的请求共享这三项指标。均速为整轮输出 Token 数除以总耗时，包含工具等待时间。',
 
     'requests.sectionAria': '请求记录',
     'requests.searchPlaceholder': '搜索请求、会话或模型',
@@ -342,6 +346,10 @@ export const MESSAGES = {
     'table.modelThread': 'Model / Thread',
     'table.cacheRead': 'Cache read',
     'table.hitRate': 'Hit rate',
+    'turn.speed': 'Turn avg.',
+    'turn.first': 'TTFT',
+    'turn.duration': 'Turn time',
+    'turn.hint': 'Requests in a turn share these three metrics. Average speed divides all output tokens by turn duration, including tool waits.',
 
     'requests.sectionAria': 'Request logs',
     'requests.searchPlaceholder': 'Search requests, threads, or models',

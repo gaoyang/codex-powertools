@@ -90,3 +90,34 @@ test('custom dates include both local days and can reach beyond recent request h
   assert.ok(year.cells.length <= 84);
   assert.equal(year.totals.tokens, 47);
 });
+
+test('turn timing shares deduplicated output, survives cache reuse and excludes unfinished turns', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-turn-'));
+  t.after(() => rm(home, { recursive:true, force:true }));
+  await mkdir(path.join(home, 'sessions'));
+  const id = '00000000-0000-4000-8000-000000000001';
+  const now = new Date('2026-12-01T02:30Z');
+  const row = (type, payload, age) => JSON.stringify({ type, payload, timestamp: new Date(+now - age) });
+  const usage = (turn_id, response_id, age) => row('token_usage_record', { thread_id:id, turn_id, response_id,
+    usage:{ total_tokens:100, output_tokens:60 } }, age);
+  await writeFile(path.join(home, 'sessions', 'rollout-' + id + '.jsonl'), [
+    row('session_meta', { id }, 10000),
+    row('event_msg', { type:'task_started', turn_id:'a' }, 9000),
+    usage('a', 'first', 8000), usage('a', 'first', 7000), usage('a', 'last', 5000),
+    row('event_msg', { type:'task_complete', turn_id:'a', duration_ms:4000, time_to_first_token_ms:250 }, 5000),
+    usage('b', 'partial', 3000),
+    row('event_msg', { type:'task_complete', turn_id:'b', duration_ms:0 }, 2500),
+    row('event_msg', { type:'task_started', turn_id:'c' }, 2000),
+    usage('c', 'running', 1000)
+  ].join('\n'));
+  const cache = new Map();
+  for (let i = 0; i < 2; ++i) {
+    const { requests } = await buildReport({ home, now, cache });
+    assert.equal(requests.length, 4);
+    assert.equal(requests[0].turn, undefined);
+    assert.equal(requests[1].turn.speed, undefined);
+    assert.equal(requests[1].turn.first, null);
+    assert.deepEqual(requests[2].turn, { completed:+now-5000, first:250, duration:4000, speed:30 });
+    assert.deepEqual(requests[3].turn, requests[2].turn);
+  }
+});

@@ -89,6 +89,7 @@ async function readUsageFile(file, fileId, needle, now) {
   let meta = false, fork = false, match = false, modern = false, legacyForkSkipped = false;
   const previous = zero();
   const records = [];
+  const turns = new Map();
   const samples = new Map();
   await lines(file, row => {
     const p = row.payload;
@@ -104,11 +105,21 @@ async function readUsageFile(file, fileId, needle, now) {
     if (!s.updatedAt || time > Date.parse(s.updatedAt)) s.updatedAt = row.timestamp;
     if (needle && !match) match = messageText(row).toLocaleLowerCase().includes(needle);
     if (row.type === 'turn_context' && typeof p.model === 'string') s.model = p.model;
+    if (row.type === 'event_msg' && typeof p.turn_id === 'string' && p.turn_id) {
+      if (p.type === 'task_complete') {
+        const duration = Number.isSafeInteger(p.duration_ms) && p.duration_ms >= 0 ? p.duration_ms : null;
+        const first = p.time_to_first_token_ms;
+        turns.set(p.turn_id, {
+          completed: time, duration,
+          first: Number.isSafeInteger(first) && first >= 0 && (duration == null || first <= duration) ? first : null
+        });
+      }
+    }
     if (row.type === 'token_usage_record') {
       const u = usage(p.usage);
       if (!u || p.thread_id !== fileId || typeof p.response_id !== 'string' || !p.response_id) return;
       modern = true;
-      records.push({ time, u, responseId: p.response_id, model: typeof p.model === 'string' ? p.model : s.model });
+      records.push({ time, u, turnId: p.turn_id, responseId: p.response_id, model: typeof p.model === 'string' ? p.model : s.model });
       return;
     }
     if (row.type !== 'event_msg' || p.type !== 'token_count') return;
@@ -132,10 +143,10 @@ async function readUsageFile(file, fileId, needle, now) {
     }
     if (delta.total_tokens > 0) records.push({ time, u: delta, model: s.model, legacy: true });
   }, issues);
-  return { session:s, records, samples, meta, match, legacyForkSkipped, issues };
+  return { session:s, turns, records, samples, meta, match, legacyForkSkipped, issues };
 }
 
-export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, cache } = {}) {
+export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, onTurns, cache } = {}) {
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
   const sources = [...new Set(homes.map(dir => path.resolve(dir)))];
@@ -188,6 +199,7 @@ export async function scan({ home = defaultHome(), homes = [home], query = '', d
       if (legacyForkSkipped) issues.legacyForks++;
       if (!s.title) s.title = path.basename(s.project) || s.id;
       s.match = !needle || match || [s.id, s.title, s.project, s.model].some(v => v.toLocaleLowerCase().includes(needle));
+      onTurns?.(parsed.turns, s);
       for (const record of records) {
         if (record.responseId) {
           if (seenResponses.has(record.responseId)) continue;
