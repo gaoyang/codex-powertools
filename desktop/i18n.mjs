@@ -98,7 +98,8 @@ export const MESSAGES = {
     'turn.last': '最近一轮均速',
     'turn.totalTime': '总耗时',
     'turn.output': '最近一轮输出 Token',
-    'turn.empty': '完成首轮后显示速度趋势。',
+    'turn.liveTrend': '本轮实时趋势',
+    'turn.liveSpeed': '估算速度',
     'turn.estimate': '按流式回复和 Token 用量估算。暂停输出时保留最近速度。完成后显示含工具等待的整轮均速。',
     'turn.hint': '同一轮的请求共享这三项指标。均速为整轮输出 Token 数除以总耗时，包含工具等待时间。',
 
@@ -379,7 +380,8 @@ export const MESSAGES = {
     'turn.last': 'Latest turn speed',
     'turn.totalTime': 'Total time',
     'turn.output': 'Output tokens',
-    'turn.empty': 'Speed trends appear after the first timed turn.',
+    'turn.liveTrend': 'Live trend',
+    'turn.liveSpeed': 'Estimated speed',
     'turn.estimate': 'Estimated from streamed text and token usage. Pauses retain the last rate. The final average includes tool waits.',
     'turn.hint': 'Requests in a turn share these three metrics. Average speed divides all output tokens by turn duration, including tool waits.',
 

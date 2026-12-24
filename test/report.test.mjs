@@ -126,3 +126,35 @@ test('turn timing shares deduplicated output, survives cache reuse and excludes 
     assert.deepEqual(latestTurns[id], { started:+now-2000, speed:60 });
   }
 });
+
+test('archived legacy turns keep their trend beyond the request window', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-archived-timing-'));
+  t.after(() => rm(home, { recursive:true, force:true }));
+  const folder = path.join(home, 'archived_sessions');
+  await mkdir(folder);
+  const id = '00000000-0000-4000-8000-000000000002';
+  const start = Date.parse('2026-02-01T00:00Z');
+  const row = (age, payload, type = 'event_msg') =>
+    JSON.stringify({ type, timestamp:new Date(start + age), payload });
+  const usage = amount => ({ type:'token_count', info:{ total_token_usage:{
+    total_tokens:amount * 2, output_tokens:amount, input_tokens:amount, cached_input_tokens:amount / 2
+  } } });
+  await writeFile(path.join(folder, 'rollout-' + id + '.jsonl'), [
+    row(0, { id }, 'session_meta'),
+    row(0, { type:'task_started', turn_id:'a' }),
+    row(1000, usage(60)), row(1500, usage(60)),
+    row(2000, { type:'task_complete', turn_id:'a' }),
+    row(3000, { type:'task_started', turn_id:'b' }),
+    row(4000, usage(110)),
+    row(5000, { type:'task_complete', turn_id:'b', duration_ms:1000 }),
+    row(6000, { type:'task_started', turn_id:'c' }),
+    row(7000, { type:'turn_aborted', turn_id:'c' })
+  ].join('\n'));
+  const report = await buildReport({ home, now:new Date('2026-12-01T00:00Z') });
+  assert.deepEqual(report.requests, []);
+  const stats = report.turnStats[id];
+  assert.equal(stats.tokens, 220);
+  assert.deepEqual(stats.recent.map(p => [p.speed, p.cache, p.first]), [[30, .5, null], [50, .5, null]]);
+  assert.equal(stats.turns, 2);
+  assert.equal(stats.average, 110 / 3);
+});

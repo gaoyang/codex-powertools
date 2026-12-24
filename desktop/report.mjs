@@ -44,7 +44,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     home, homes, now, cache,
     onTurns(events, session) {
       turns.clear();
-      if (!events.size || Date.parse(session.updatedAt) < +recent) return;
+      // Only the request table has a 31-day cutoff. Thread statistics cover the full rollout.
       let latest = -Infinity;
       for (const [id, turn] of events) {
         const at = turn.completed ?? turn.aborted ?? turn.started;
@@ -52,7 +52,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
         // Never accumulate into the cached scan, which survives report refreshes.
         const timing = { ...turn };
         turns.set(id, { timing, output: 0, input: 0, cached: 0 });
-        if (at >= +recent && at >= latest) {
+        if (at >= latest) {
           latest = at;
           latestTurns[session.id] = timing;
         }
@@ -81,7 +81,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens, total: u.total_tokens });
     },
     onSession(session) {
-      if (latestTurns[session.id]) {
+      if (latestTurns[session.id] || session.usage.total_tokens) {
         turnStats[session.id] = summarizeTurns(turns.values(), session.usage, session.responses);
       }
     },

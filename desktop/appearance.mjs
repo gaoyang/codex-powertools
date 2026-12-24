@@ -743,6 +743,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   // Progress messages can stream while the final answer is still absent.
   // Keep only counts for the current thread, never message content.
+  function recordSpeed(speed, now) {
+    live.speed = speed;
+    if (speed > 0) {
+      live.trend.push({ speed, duration:Math.max(0, now - live.start) });
+      if (live.trend.length > 14) live.trend.shift();
+    }
+  }
   function onTimingMessage(event) {
     if (!live || event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
@@ -762,7 +769,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       live.total = total;
       live.usageAt = now;
       if (elapsed > 0 && !live.streamTokens && !live.samples.length) {
-        live.speed = output * 1000 / elapsed;
+        recordSpeed(output * 1000 / elapsed, now);
         drawTiming(live, true);
       }
     }
@@ -794,7 +801,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       if (live.samples.length > 3) live.samples.shift();
       const tokens = live.samples.reduce((sum, s) => sum + s.tokens, 0);
       const ms = live.samples.reduce((sum, s) => sum + s.ms, 0);
-      live.speed = tokens * 1000 / ms;
+      recordSpeed(tokens * 1000 / ms, now);
     } else if (elapsed >= 900) live.samples.length = 0;
     live.sampled = now;
   }
@@ -814,6 +821,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       if (values.first >= 5) parts.push('TTFT ' + (values.first / 1000).toFixed(2) + ' s');
       if (values.duration >= 5) parts.push(tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s');
     }
+    if (values.summaryOnly) parts.push(tr('turn.stats', '会话统计'));
     const text = (hasRate && parts.length ? ' · ' : '') + parts.join(' · ');
     if (elapsed.textContent !== text) elapsed.textContent = text;
     const hidden = !label && !text;
@@ -822,7 +830,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (timing.getAttribute('aria-label') !== description) timing.setAttribute('aria-label', description);
     const hint = estimated ? tr('turn.estimate', '估算速度') : tr('turn.hint', '均速包含工具等待时间');
     if (timing.title !== hint) timing.title = hint;
-    panel?.update(timingId, speed, estimated);
+    panel?.update(timingId, speed, estimated, values.trend);
   }
   function tick() {
     sampleReply(Date.now());
@@ -834,7 +842,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       clearInterval(timer);
       if (live.id === id && root && !working) {
         sampleReply(now);
-        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed });
+        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed, trend:live.trend });
         refreshTiming = true;
       }
       live = null;
@@ -846,14 +854,14 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (working) {
       if (!live) {
         pending.delete(id);
-        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0 };
+        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0, trend:[] };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) {
         live.start = turn.started;
         if (turn.speed != null && turn.speed !== live.logSpeed) {
           live.logSpeed = turn.speed;
-          if (!live.usageAt && !live.samples.length) live.speed = turn.speed;
+          if (!live.usageAt && !live.samples.length) recordSpeed(turn.speed, now);
         }
       }
       drawTiming(live, true);
@@ -865,7 +873,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         pending.delete(id);
         drawTiming(turn, false);
       } else if (fallback) drawTiming(fallback, true);
-      else return removeTiming();
+      else {
+        const stats = panel?.stats(id);
+        const last = stats?.recent.at(-1);
+        if (last) drawTiming(last, false);
+        else if (stats?.tokens) drawTiming({ summaryOnly:true }, false);
+        else return removeTiming();
+      }
     }
     if (timing.parentNode !== root) {
       removeTiming();

@@ -90,6 +90,7 @@ async function readUsageFile(file, fileId, needle, now) {
   const previous = zero();
   const records = [];
   const turns = new Map();
+  let activeTurnId;
   const samples = new Map();
   await lines(file, row => {
     const p = row.payload;
@@ -106,13 +107,19 @@ async function readUsageFile(file, fileId, needle, now) {
     if (needle && !match) match = messageText(row).toLocaleLowerCase().includes(needle);
     if (row.type === 'turn_context' && typeof p.model === 'string') s.model = p.model;
     if (row.type === 'event_msg' && typeof p.turn_id === 'string' && p.turn_id) {
-      if (p.type === 'task_started') turns.set(p.turn_id, { started: time });
+      if (p.type === 'task_started') {
+        activeTurnId = p.turn_id;
+        turns.set(p.turn_id, { started: time });
+      }
+      if ((p.type === 'task_complete' || p.type === 'turn_aborted') && p.turn_id === activeTurnId) activeTurnId = undefined;
       if (p.type === 'turn_aborted') turns.set(p.turn_id, { aborted: time });
       if (p.type === 'task_complete') {
-        const duration = Number.isSafeInteger(p.duration_ms) && p.duration_ms >= 0 ? p.duration_ms : null;
+        const started = turns.get(p.turn_id)?.started;
+        const duration = Number.isSafeInteger(p.duration_ms) && p.duration_ms >= 0
+          ? p.duration_ms : started < time ? time - started : null;
         const first = p.time_to_first_token_ms;
         turns.set(p.turn_id, {
-          started: turns.get(p.turn_id)?.started ?? (duration == null ? null : time - duration),
+          started: started ?? (duration == null ? null : time - duration),
           completed: time, duration,
           first: Number.isSafeInteger(first) && first >= 0 && (duration == null || first <= duration) ? first : null
         });
@@ -122,7 +129,7 @@ async function readUsageFile(file, fileId, needle, now) {
       const u = usage(p.usage);
       if (!u || p.thread_id !== fileId || typeof p.response_id !== 'string' || !p.response_id) return;
       modern = true;
-      records.push({ time, u, turnId: p.turn_id, responseId: p.response_id, model: typeof p.model === 'string' ? p.model : s.model });
+      records.push({ time, u, turnId: p.turn_id ?? activeTurnId, responseId: p.response_id, model: typeof p.model === 'string' ? p.model : s.model });
       return;
     }
     if (row.type !== 'event_msg' || p.type !== 'token_count') return;
@@ -144,7 +151,7 @@ async function readUsageFile(file, fileId, needle, now) {
       delta[k] = Math.max(0, cumulative[k] - previous[k]);
       previous[k] = Math.max(previous[k], cumulative[k]);
     }
-    if (delta.total_tokens > 0) records.push({ time, u: delta, model: s.model, legacy: true });
+    if (delta.total_tokens > 0) records.push({ time, u: delta, turnId: p.turn_id ?? activeTurnId, model: s.model, legacy: true });
   }, issues);
   return { session:s, turns, records, samples, meta, match, legacyForkSkipped, issues };
 }
