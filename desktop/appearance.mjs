@@ -4,7 +4,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
   const firstEffect = effects.keys().next().value;
-  const defaults = { composer:true, composerEffectEnabled:false, composerEffect:firstEffect, buddySize:100, sidebar:true, activeThreads:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
+  const defaults = { turnTiming:true, composer:true, composerEffectEnabled:false, composerEffect:firstEffect, buddySize:100, sidebar:true, activeThreads:true, powerSlider:true, composerPalette:'colorful', sidebarPalette:'sync',
     composerSpeed:100, sidebarSpeed:100, sidebarStyle:'sweep', custom:['#3488ff','#46c5d8','#a48bfa'] };
   const palettes = {
     accent:['Codex', ['#367ff5','#91c3ff','#367ff5']],
@@ -37,6 +37,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       ? value.composerEffectEnabled : effects.has(effect);
     // Leave the automatic default unset when saving unrelated preferences.
     if (typeof value?.agyMentions === 'boolean') settings.agyMentions = value.agyMentions;
+    if (typeof value?.turnTiming === 'boolean') settings.turnTiming = value.turnTiming;
     if (typeof value?.activeThreads === 'boolean') settings.activeThreads = value.activeThreads;
     if (typeof value?.powerSlider === 'boolean') settings.powerSlider = value.powerSlider;
   }
@@ -523,6 +524,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       syncCodexMentions(result?.error ? codexStatus : result);
     });
   };
+  const timingToggle = view.querySelector('#turn-timing');
+  if (timingToggle) timingToggle.onchange = e => save('turnTiming', e.target.checked);
   const threadToggle = view.querySelector('#active-threads');
   if (threadToggle) threadToggle.onchange = e => save('activeThreads', e.target.checked);
   const group = document.createElement('div');
@@ -824,7 +827,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const chat = root.matches(chatRoot);
       const working = Boolean(visibleMatch(root, stop) || visibleMatch(root, stopAction)) ||
         (!chat && active && root.matches(composerRoot) && root.dataset.composerPlacement !== 'home');
-      const showTiming = activeId && !timingRoot && !chat && root.dataset.composerPlacement !== 'home';
+      const showTiming = settings.turnTiming && activeId && !timingRoot && !chat && root.dataset.composerPlacement !== 'home';
       const beam = settings.composer && (working || force.composer);
       const idle = idleEffectEnabled && !working;
       if (!showTiming && !beam && !idle) continue;
@@ -948,6 +951,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (agyToggle) agyToggle.checked = Boolean(agy && agyEnabled);
     agy?.setEnabled(agyEnabled);
     syncCodexMentions(codexStatus);
+    if (timingToggle) timingToggle.checked = settings.turnTiming;
     if (threadToggle) threadToggle.checked = settings.activeThreads;
     if (powerSliderSwitch) powerSliderSwitch.checked = settings.powerSlider;
     view.querySelector('#sidebar-style').value = settings.sidebarStyle;
@@ -1157,7 +1161,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     attached = true;
   }
   return { attach, sync, syncCodexMentions,
-    needsTimingRefresh: () => refreshTiming,
+    needsTimingRefresh: () => settings.turnTiming && refreshTiming,
     setTurns(turns) { latestTurns = turns ?? {}; refreshTiming = false; },
     repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

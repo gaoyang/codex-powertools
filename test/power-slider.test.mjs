@@ -1399,6 +1399,48 @@ test('reverse switch follows CDP availability and explains how to enable it', t 
   app.dispose();
 });
 
+test('turn timing defaults on for existing settings and remembers the switch across mounts', t => {
+  const { doc, view } = composerEnv(t);
+  let stored = '{"composer":false,"powerSlider":false}';
+  localStorage.getItem = () => stored;
+  localStorage.setItem = (_, value) => { stored = value; };
+  const toggle = doc.createElement('input');
+  toggle.setAttribute('id', 'turn-timing');
+  view.append(toggle);
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  row.setAttribute('data-app-action-sidebar-thread-id', 'a');
+  doc.body.append(row, root);
+  function mount() {
+    const app = installAppearance(view, '', {});
+    app.attach();
+    app.setTurns({ a:{ completed:Date.now(), duration:2000, speed:30 } });
+    app.sync();
+    return app;
+  }
+  let app = mount();
+  try {
+    assert.equal(toggle.checked, true);
+    assert.ok(root.querySelector('.cpt-turn-timing'));
+    toggle.onchange({ target:{ checked:false } });
+    assert.equal(root.querySelector('.cpt-turn-timing'), null);
+    assert.equal(JSON.parse(stored).turnTiming, false);
+    app.dispose();
+    app = mount();
+    assert.equal(toggle.checked, false);
+    assert.equal(root.querySelector('.cpt-turn-timing'), null);
+    toggle.onchange({ target:{ checked:true } });
+    assert.ok(root.querySelector('.cpt-turn-timing'));
+    assert.equal(JSON.parse(stored).composer, false);
+  } finally { app.dispose(); }
+});
+
 test('composer timer follows the active thread and replaces elapsed time with completed metrics', t => {
   const { doc, view } = composerEnv(t);
   t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
