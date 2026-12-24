@@ -2,11 +2,35 @@ import { basename } from 'node:path';
 import { scan } from './history.mjs';
 import { activityReport, dailyActivity } from './periods.mjs';
 
+// Compare completed turns, even when a turn made several model requests.
+function summarizeTurns(entries, usage, requests) {
+  const completed = [...entries].filter(e => e.timing.completed)
+    .sort((a, b) => a.timing.completed - b.timing.completed);
+  const timed = completed.filter(e => e.timing.duration > 0 && e.timing.speed != null);
+  let output = 0, duration = 0, peak = 0;
+  for (const entry of timed) {
+    output += entry.output;
+    duration += entry.timing.duration;
+    peak = Math.max(peak, entry.timing.speed);
+  }
+  return {
+    turns: completed.length, requests, tokens: usage.total_tokens,
+    cache: usage.input_tokens ? usage.cached_input_tokens / usage.input_tokens : null,
+    average: duration ? output * 1000 / duration : null, peak: duration ? peak : null,
+    recent: timed.slice(-14).map(entry => ({
+      number: completed.indexOf(entry) + 1,
+      speed: entry.timing.speed, cache: entry.input ? entry.cached / entry.input : null, output: entry.output,
+      first: entry.timing.first, duration: entry.timing.duration
+    }))
+  };
+}
+
 export async function buildReport({ home, homes, now = new Date(), cache } = {}) {
   const usage = [];
   const daily = dailyActivity();
   const pathsSeen = new Set();
   const requests = [];
+  const turnStats = Object.create(null);
   const latestTurns = Object.create(null);
   // Each file emits its turns before its deduplicated response records.
   const turns = new Map();
@@ -20,14 +44,15 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
     home, homes, now, cache,
     onTurns(events, session) {
       turns.clear();
+      if (!events.size || Date.parse(session.updatedAt) < +recent) return;
       let latest = -Infinity;
       for (const [id, turn] of events) {
         const at = turn.completed ?? turn.aborted ?? turn.started;
-        if (at < +recent || at > +now) continue;
+        if (at > +now) continue;
         // Never accumulate into the cached scan, which survives report refreshes.
         const timing = { ...turn };
-        turns.set(id, { timing, output: 0 });
-        if (at >= latest) {
+        turns.set(id, { timing, output: 0, input: 0, cached: 0 });
+        if (at >= +recent && at >= latest) {
           latest = at;
           latestTurns[session.id] = timing;
         }
@@ -42,6 +67,8 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
       const turn = entry?.timing;
       if (turn) {
         entry.output += record.u.output_tokens;
+        entry.input += record.u.input_tokens;
+        entry.cached += record.u.cached_input_tokens;
         const elapsed = turn.completed ? turn.duration : record.time - turn.started;
         if (elapsed > 0) turn.speed = entry.output * 1000 / elapsed;
       }
@@ -52,6 +79,11 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
       const { time, responseId, model, u } = record;
       requests.push({ time, ...(turn?.completed ? { turn } : {}), id: responseId, thread: session.id, model: model || '未知模型',
         input: u.input_tokens, cached: u.cached_input_tokens, output: u.output_tokens, total: u.total_tokens });
+    },
+    onSession(session) {
+      if (latestTurns[session.id]) {
+        turnStats[session.id] = summarizeTurns(turns.values(), session.usage, session.responses);
+      }
     },
     onQuota(sample) {
       const key = sample.limitId || 'codex';
@@ -89,5 +121,5 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   }
   return { quota, limits: [...limits.values()].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)),
     generatedAt: result.generatedAt, periods, days, activityEvents:activityEvents.sort((a,b) => a[0] - b[0]), requests: requests.reverse(),
-    latestTurns, threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
+    latestTurns, turnStats, threads: Object.fromEntries(threads), partial: Object.values(result.issues).some(Boolean) };
 }

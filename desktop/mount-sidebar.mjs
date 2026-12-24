@@ -15,6 +15,7 @@ import { createPageListener, runOnCodexPages } from './cdp.mjs';
 import { installSidebar, installUpdateControls, installUpdateToast, mountEntry } from './renderer.mjs';
 import { installRecords } from './requests-quota.mjs';
 import { customPeriod, presetDateRange } from './custom-period.mjs';
+import { installTurnPanel } from './turn-panel.mjs';
 import { installAppearance } from './appearance.mjs';
 import { MESSAGES, installI18n, readCodexLocale, readCodexLanguageSetting } from './i18n.mjs';
 import { createCycleRunner } from './quota-cycle.mjs';
@@ -61,7 +62,7 @@ export async function createSidebarMounter(values = {}) {
     values.watch ? hasAntigravityClient() : false
   ]);
   const instance = randomUUID();
-  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, presetDateRange, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, mountEntry];
+  const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, presetDateRange, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installTurnPanel, mountEntry];
   const listen = values.watch ? createPageListener(function exchange(reply) {
     return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
   }, async ({ token, id, codexMentions }) => {

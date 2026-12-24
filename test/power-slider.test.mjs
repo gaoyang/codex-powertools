@@ -1444,6 +1444,16 @@ test('turn timing defaults on for existing settings and remembers the switch acr
 test('composer timer follows the active thread and replaces elapsed time with completed metrics', t => {
   const { doc, view } = composerEnv(t);
   t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const events = new EventTarget();
+  window.location = { origin:'app://-' };
+  window.addEventListener = events.addEventListener.bind(events);
+  window.removeEventListener = events.removeEventListener.bind(events);
+  function notify(method, params) {
+    events.dispatchEvent(Object.assign(new Event('message'), {
+      source:window, origin:window.location.origin,
+      data:{ type:'mcp-notification', method, params:{ threadId:'a', ...params } }
+    }));
+  }
   const root = doc.createElement('div');
   root.setAttribute('data-codex-composer-root', '');
   const input = doc.createElement('div');
@@ -1465,30 +1475,32 @@ test('composer timer follows the active thread and replaces elapsed time with co
     app.setTurns({ a:{ started:Date.now()-65000 } });
     app.sync();
     const [badge] = root.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
     assert.equal(badge.className, 'cpt-turn-timing');
     assert.match(badge.style.cssText, /position:absolute;inset-block-end:calc\(100% \+ 4px\)/);
     assert.equal(root.hasAttribute('data-cpt-timing-anchor'), true);
-    assert.match(badge.textContent, /1:05/);
+    assert.match(badgeText(), /65 s/);
     const reply = doc.createElement('div');
     reply.setAttribute('data-turn-response', 'answer');
     reply.textContent = '这是一次速度测试';
     doc.body.append(reply);
     t.mock.timers.tick(1000);
-    assert.equal(badge.textContent, '≈8.0 tok/s · 本轮已用 1:06');
+    assert.equal(badgeText(), '≈8.0 tok/s · 66 s');
+    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'critical');
     t.mock.timers.tick(1000);
-    assert.equal(badge.textContent, '≈8.0 tok/s · 本轮已用 1:07');
+    assert.equal(badgeText(), '≈8.0 tok/s · 67 s');
     spinner.remove();
     app.sync();
     assert.equal(app.needsTimingRefresh(), true);
     assert.equal(badge.isConnected, true);
-    assert.equal(badge.textContent, '≈8.0 tok/s · 整轮耗时 67.00 s');
+    assert.equal(badgeText(), '≈8.0 tok/s · 总 67.00 s');
     app.setTurns({ a:{ completed:Date.now()-90000, duration:500 } });
     app.sync();
-    assert.equal(badge.textContent, '≈8.0 tok/s · 整轮耗时 67.00 s');
+    assert.equal(badgeText(), '≈8.0 tok/s · 总 67.00 s');
     app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badge.textContent, '23.5 tok/s · 首 Token 延迟 0.45 s · 整轮耗时 66.00 s');
+    assert.equal(badgeText(), '23.5 tok/s · TTFT 0.45 s · 总 66.00 s');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
@@ -1497,9 +1509,34 @@ test('composer timer follows the active thread and replaces elapsed time with co
     row.setAttribute('data-app-action-sidebar-thread-id', 'a');
     app.sync();
     assert.equal(badge.isConnected, true);
-    assert.match(badge.textContent, /23\.5 tok\/s/);
+    assert.match(badgeText(), /23\.5 tok\/s/);
     row.append(spinner);
     app.sync();
-    assert.equal(badge.textContent, '本轮已用 0:00');
+    assert.equal(badgeText(), '');
+    assert.equal(badge.hidden, true);
+    notify('item/agentMessage/delta', { threadId:'b', delta:'其他会话' });
+    notify('item/commandExecution/outputDelta', { delta:'工具日志' });
+    t.mock.timers.tick(1000);
+    assert.equal(badgeText(), '1 s');
+    const tokenUsage = { total:{ outputTokens:1000 }, last:{ outputTokens:21 } };
+    notify('thread/tokenUsage/updated', { tokenUsage });
+    assert.equal(badgeText(), '≈21.0 tok/s · 1 s');
+    notify('item/agentMessage/delta', { delta:'开始' });
+    notify('item/agentMessage/delta', { delta:'检查' });
+    t.mock.timers.tick(1000);
+    assert.equal(badgeText(), '≈4.0 tok/s · 2 s');
+    notify('item/plan/delta', { delta:'运行回归测试' });
+    t.mock.timers.tick(1000);
+    assert.equal(badgeText(), '≈5.0 tok/s · 3 s');
+    reply.textContent += '延迟渲染的旧回复';
+    t.mock.timers.tick(1000);
+    notify('thread/tokenUsage/updated', { tokenUsage });
+    assert.equal(badgeText(), '≈5.0 tok/s · 4 s');
+    notify('thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:1090 }, last:{ outputTokens:90 } } });
+    assert.equal(badgeText(), '≈30.0 tok/s · 4 s');
+    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'low');
+    notify('item/agentMessage/delta', { delta:'测'.repeat(120) });
+    t.mock.timers.tick(1000);
+    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'normal');
   } finally { app.dispose(); }
 });

@@ -99,7 +99,7 @@ test('turn timing shares deduplicated output, survives cache reuse and excludes 
   const now = new Date('2026-12-01T02:30Z');
   const row = (type, payload, age) => JSON.stringify({ type, payload, timestamp: new Date(+now - age) });
   const usage = (turn_id, response_id, age) => row('token_usage_record', { thread_id:id, turn_id, response_id,
-    usage:{ total_tokens:100, output_tokens:60 } }, age);
+    usage:{ total_tokens:100, input_tokens:40, cached_input_tokens:30, output_tokens:60 } }, age);
   await writeFile(path.join(home, 'sessions', 'rollout-' + id + '.jsonl'), [
     row('session_meta', { id }, 10000),
     row('event_msg', { type:'task_started', turn_id:'a' }, 9000),
@@ -112,7 +112,11 @@ test('turn timing shares deduplicated output, survives cache reuse and excludes 
   ].join('\n'));
   const cache = new Map();
   for (let i = 0; i < 2; ++i) {
-    const { requests, latestTurns } = await buildReport({ home, now, cache });
+    const { requests, latestTurns, turnStats } = await buildReport({ home, now, cache });
+    assert.deepEqual(turnStats[id], {
+      turns:2, requests:4, tokens:400, cache:0.75, average:30, peak:30,
+      recent:[{ number:1, speed:30, cache:0.75, output:120, first:250, duration:4000 }]
+    });
     assert.equal(requests.length, 4);
     assert.equal(requests[0].turn, undefined);
     assert.equal(requests[1].turn.speed, undefined);

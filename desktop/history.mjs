@@ -149,7 +149,7 @@ async function readUsageFile(file, fileId, needle, now) {
   return { session:s, turns, records, samples, meta, match, legacyForkSkipped, issues };
 }
 
-export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, onTurns, cache } = {}) {
+export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, onTurns, onSession, cache } = {}) {
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
   const sources = [...new Set(homes.map(dir => path.resolve(dir)))];
@@ -216,6 +216,7 @@ export async function scan({ home = defaultHome(), homes = [home], query = '', d
         const day = localDay(new Date(record.time));
         daily.set(day, (daily.get(day) ?? 0) + record.u.total_tokens);
       }
+      onSession?.(s);
       sessions.set(fileId, s);
     }
   }

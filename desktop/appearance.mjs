@@ -1,5 +1,5 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false, latestTurns = {}) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false, latestTurns = {}, mountTurnPanel) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
@@ -704,30 +704,90 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
   }
 
-  const timing = document.createElement('div');
+  const timing = document.createElement('button');
+  timing.type = 'button';
   timing.className = 'cpt-turn-timing';
-  timing.style.cssText = 'position:absolute;inset-block-end:calc(100% + 4px);inset-inline-end:8px;max-inline-size:calc(100% - 16px);z-index:1;text-align:end;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--color-text-secondary,inherit);overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+  timing.style.cssText = `
+    position:absolute;inset-block-end:calc(100% + 4px);inset-inline-end:8px;
+    max-inline-size:calc(100% - 16px);z-index:1;cursor:pointer;
+    border:0;border-radius:6px;padding:1px 5px;background:transparent;
+    font:500 12px/18px system-ui;font-variant-numeric:tabular-nums;
+    color:var(--color-text-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    -webkit-app-region:no-drag
+  `;
+  const rate = document.createElement('span');
+  const elapsed = document.createElement('span');
+  timing.append(rate, elapsed);
+  rootStyle.textContent += `
+    .cpt-turn-timing:is(:hover,:focus-visible,[aria-expanded=true]) {
+      background:var(--color-token-list-hover-background,rgba(128,128,128,.12))!important
+    }
+    .cpt-turn-timing > span:first-child:not(:empty)::before {
+      content:"";display:inline-block;vertical-align:-2px;width:14px;height:14px;
+      margin-inline-end:4px;background:currentColor;
+      mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3 18a10 10 0 1 1 18 0M12 14l5-6M5 13h1m6-7v1m6 6h1'/%3E%3Ccircle cx='12' cy='14' r='2.3'/%3E%3C/svg%3E") center/contain no-repeat
+    }
+  `;
+  const panel = mountTurnPanel?.(timing);
+  let timingId;
   let timer, live, refreshTiming = false;
   const pending = new Map();
   function removeTiming() {
+    panel?.close();
     timing.parentNode?.removeAttribute('data-cpt-timing-anchor');
     timing.remove();
   }
-  // Only sample the visible reply. Keep counts and timestamps, never the text.
+  function estimateTokens(text) {
+    const wide = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0;
+    return wide + (text.length - wide) / 4;
+  }
+  // Progress messages can stream while the final answer is still absent.
+  // Keep only counts for the current thread, never message content.
+  function onTimingMessage(event) {
+    if (!live || event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (data?.type !== 'mcp-notification' || data.params?.threadId !== live.id) return;
+    const { method, params } = data;
+    if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') {
+      if (typeof params.delta === 'string') live.streamTokens += estimateTokens(params.delta);
+    } else if (method === 'thread/tokenUsage/updated') {
+      const usage = params.tokenUsage;
+      const total = usage?.total?.outputTokens;
+      const last = usage?.last?.outputTokens;
+      if (!Number.isSafeInteger(total) || !Number.isSafeInteger(last) || last <= 0 || total < last) return;
+      if (live.total != null && total <= live.total) return;
+      const now = Date.now();
+      const elapsed = now - (live.usageAt ?? live.start);
+      const output = live.total == null ? last : total - live.total;
+      live.total = total;
+      live.usageAt = now;
+      if (elapsed > 0 && !live.streamTokens && !live.samples.length) {
+        live.speed = output * 1000 / elapsed;
+        drawTiming(live, true);
+      }
+    }
+  }
+  // Fallback for clients that only expose the rendered response.
   function replySize() {
     const replies = document.querySelectorAll('[data-turn-response="answer"],[data-local-conversation-final-assistant],[data-message-author-role="assistant"]');
     for (let i = replies.length - 1; i >= 0; --i) {
       const node = replies[i];
       if (!node.checkVisibility() || node.closest('[inert]')) continue;
-      const text = node.textContent;
-      const wide = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0;
-      return { key:node.getAttribute('data-transcript-key') || node.getAttribute('data-message-id') || node, size:wide + (text.length - wide) / 4 };
+      return { key:node.getAttribute('data-transcript-key') || node.getAttribute('data-message-id') || node, size:estimateTokens(node.textContent) };
     }
     return { key:null, size:0 };
   }
   function sampleReply(now) {
-    const next = replySize();
-    const delta = next.size - (next.key === live.reply.key ? live.reply.size : 0);
+    // Once streaming begins, ignore delayed DOM updates for the same text.
+    let delta = live.streamTokens;
+    if (delta > 0) {
+      live.reply = null;
+      live.streamTokens = 0;
+    } else if (live.reply) {
+      const next = replySize();
+      delta = next.size - (next.key === live.reply.key ? live.reply.size : 0);
+      live.reply = next;
+    }
     const elapsed = now - live.sampled;
     if (delta > 0 && elapsed > 0) {
       live.samples.push({ tokens:delta, ms:Math.max(250, elapsed) });
@@ -736,22 +796,33 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       const ms = live.samples.reduce((sum, s) => sum + s.ms, 0);
       live.speed = tokens * 1000 / ms;
     } else if (elapsed >= 900) live.samples.length = 0;
-    live.reply = next;
     live.sampled = now;
   }
   function drawTiming(values, estimated) {
-    const parts = [];
-    if (values.speed != null) parts.push((estimated ? '≈' : '') + values.speed.toFixed(1) + ' tok/s');
-    if (values.first != null) parts.push(tr('turn.first', '首 Token 延迟') + ' ' + (values.first / 1000).toFixed(2) + ' s');
-    if (values.duration != null) parts.push(tr('turn.duration', '整轮耗时') + ' ' + (values.duration / 1000).toFixed(2) + ' s');
-    else if (live) {
-      const seconds = Math.max(0, Math.floor((Date.now() - live.start) / 1000));
-      parts.push(tr('turn.running', '本轮已用') + ' ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+    const speed = values.speed;
+    const hasRate = speed >= 0.05;
+    const label = hasRate ? (estimated ? '≈' : '') + speed.toFixed(1) + ' tok/s' : '';
+    if (rate.textContent !== label) {
+      rate.textContent = label;
+      rate.setAttribute('data-pt-level', speed >= 60 ? 'normal' : speed >= 20 ? 'low' : 'critical');
     }
-    const text = parts.join(' · ');
-    if (timing.textContent !== text) timing.textContent = text;
-    const hint = estimated ? tr('turn.estimate', '按可见回复估算，暂停输出时保留最近速度。') : tr('turn.hint', '均速包含工具等待时间');
+    const parts = [];
+    if (live) {
+      const seconds = Math.floor((Date.now() - live.start) / 1000);
+      if (seconds > 0) parts.push(seconds + ' s');
+    } else {
+      if (values.first >= 5) parts.push('TTFT ' + (values.first / 1000).toFixed(2) + ' s');
+      if (values.duration >= 5) parts.push(tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s');
+    }
+    const text = (hasRate && parts.length ? ' · ' : '') + parts.join(' · ');
+    if (elapsed.textContent !== text) elapsed.textContent = text;
+    const hidden = !label && !text;
+    if (timing.hidden !== hidden) timing.hidden = hidden;
+    const description = tr('turn.stats', '会话统计') + ' · ' + label + text;
+    if (timing.getAttribute('aria-label') !== description) timing.setAttribute('aria-label', description);
+    const hint = estimated ? tr('turn.estimate', '估算速度') : tr('turn.hint', '均速包含工具等待时间');
     if (timing.title !== hint) timing.title = hint;
+    panel?.update(timingId, speed, estimated);
   }
   function tick() {
     sampleReply(Date.now());
@@ -769,16 +840,21 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       live = null;
     }
     if (!root || !id) return removeTiming();
+    if (timingId !== id) panel?.close();
+    timingId = id;
     const turn = latestTurns[id];
     if (working) {
       if (!live) {
         pending.delete(id);
-        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[] };
+        live = { id, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0 };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) {
         live.start = turn.started;
-        if (live.samples.length === 0 && turn.speed != null) live.speed = turn.speed;
+        if (turn.speed != null && turn.speed !== live.logSpeed) {
+          live.logSpeed = turn.speed;
+          if (!live.usageAt && !live.samples.length) live.speed = turn.speed;
+        }
       }
       drawTiming(live, true);
     } else {
@@ -1138,8 +1214,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   function dispose() {
     clearInterval(timer);
     removeTiming();
+    panel?.dispose();
     cancelSampleAnim();
     window.removeEventListener('storage',storage);
+    window.removeEventListener('message', onTimingMessage);
     releaseWebglGuard();
     for (const [target, entry] of decorations) remove(target,entry);
     for (const { cleanup } of sliders.values()) cleanup();
@@ -1158,6 +1236,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     document.body.append(probe);
     try { paint(); } catch (err) { dispose(); throw err; }
     window.addEventListener('storage',storage);
+    window.addEventListener('message', onTimingMessage);
     attached = true;
   }
   return { attach, sync, syncCodexMentions,
