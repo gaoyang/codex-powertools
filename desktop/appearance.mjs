@@ -53,7 +53,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const effectSampleSend = view.querySelector('#composer-effect-sample-send');
   let attached = false;
   const sample = kind => view.querySelector('#' + kind + '-sample');
-  const frameCss = '[data-cpt-beam-position]{position:relative!important}\n'
+  const frameCss = ':is([data-cpt-beam-position],[data-cpt-timing-anchor]){position:relative!important}\n'
     + '[data-cpt-composer-effect-host]{isolation:isolate}\n'
     + '[data-cpt-composer-effect-host] :is([data-composer-leading-controls],[data-composer-trailing-controls]){background-color:transparent!important}\n';
   const rootStyle = document.createElement('style');
@@ -703,9 +703,13 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
 
   const timing = document.createElement('div');
   timing.className = 'cpt-turn-timing';
-  timing.style.cssText = 'flex:none;width:100%;text-align:end;padding:2px 8px;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--color-text-secondary,inherit);overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+  timing.style.cssText = 'position:absolute;inset-block-end:calc(100% + 4px);inset-inline-end:8px;max-inline-size:calc(100% - 16px);z-index:1;text-align:end;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--color-text-secondary,inherit);overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
   let timer, live, refreshTiming = false;
   const pending = new Map();
+  function removeTiming() {
+    timing.parentNode?.removeAttribute('data-cpt-timing-anchor');
+    timing.remove();
+  }
   // Only sample the visible reply. Keep counts and timestamps, never the text.
   function replySize() {
     const replies = document.querySelectorAll('[data-turn-response="answer"],[data-local-conversation-final-assistant],[data-message-author-role="assistant"]');
@@ -761,7 +765,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       }
       live = null;
     }
-    if (!root || !id) return timing.remove();
+    if (!root || !id) return removeTiming();
     const turn = latestTurns[id];
     if (working) {
       if (!live) {
@@ -782,9 +786,16 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         pending.delete(id);
         drawTiming(turn, false);
       } else if (fallback) drawTiming(fallback, true);
-      else return timing.remove();
+      else return removeTiming();
     }
-    if (timing.parentNode !== root) root.append(timing);
+    if (timing.parentNode !== root) {
+      removeTiming();
+      // The beam can temporarily position the same composer while it is working.
+      if (root.hasAttribute('data-cpt-beam-position') || getComputedStyle(root).position === 'static') {
+        root.setAttribute('data-cpt-timing-anchor', '');
+      }
+      root.prepend(timing);
+    }
   }
 
   function sync() {
@@ -1122,7 +1133,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
   function dispose() {
     clearInterval(timer);
-    timing.remove();
+    removeTiming();
     cancelSampleAnim();
     window.removeEventListener('storage',storage);
     releaseWebglGuard();

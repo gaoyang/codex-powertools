@@ -1401,6 +1401,7 @@ test('reverse switch follows CDP availability and explains how to enable it', t 
 
 test('composer timer follows the active thread and replaces elapsed time with completed metrics', t => {
   const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
   const root = doc.createElement('div');
   root.setAttribute('data-codex-composer-root', '');
   const input = doc.createElement('div');
@@ -1421,7 +1422,10 @@ test('composer timer follows the active thread and replaces elapsed time with co
     t.mock.timers.enable({ apis:['Date','setInterval'], now:Date.now() });
     app.setTurns({ a:{ started:Date.now()-65000 } });
     app.sync();
-    const badge = root.children.find(el => el.className === 'cpt-turn-timing');
+    const [badge] = root.children;
+    assert.equal(badge.className, 'cpt-turn-timing');
+    assert.match(badge.style.cssText, /position:absolute;inset-block-end:calc\(100% \+ 4px\)/);
+    assert.equal(root.hasAttribute('data-cpt-timing-anchor'), true);
     assert.match(badge.textContent, /1:05/);
     const reply = doc.createElement('div');
     reply.setAttribute('data-turn-response', 'answer');
@@ -1446,6 +1450,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
+    assert.equal(root.hasAttribute('data-cpt-timing-anchor'), false);
     t.mock.timers.tick(60000);
     row.setAttribute('data-app-action-sidebar-thread-id', 'a');
     app.sync();
