@@ -704,31 +704,32 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
   }
 
-  const timing = document.createElement('button');
-  timing.type = 'button';
+  const timing = document.createElement('div');
   timing.className = 'cpt-turn-timing';
   timing.style.cssText = `
     position:absolute;inset-block-end:calc(100% + 4px);inset-inline-end:8px;
-    max-inline-size:calc(100% - 16px);z-index:1;cursor:pointer;
+    max-inline-size:calc(100% - 16px);z-index:1;cursor:default;
     border:0;border-radius:6px;padding:1px 5px;background:transparent;
     font:500 12px/18px system-ui;font-variant-numeric:tabular-nums;
     color:var(--color-text-secondary,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     -webkit-app-region:no-drag
   `;
-  const rate = document.createElement('span');
+  const rate = document.createElement('button');
+  rate.type = 'button';
+  rate.style.cssText = 'font:inherit;color:inherit;border:none;border-radius:5px;background:transparent;cursor:pointer;padding:0 3px;margin-inline-start:-3px';
   const elapsed = document.createElement('span');
   timing.append(rate, elapsed);
   rootStyle.textContent += `
-    .cpt-turn-timing:is(:hover,:focus-visible,[aria-expanded=true]) {
+    .cpt-turn-timing > button:is(:hover,:focus-visible,[aria-expanded=true]) {
       background:var(--color-token-list-hover-background,rgba(128,128,128,.12))!important
     }
-    .cpt-turn-timing > span:first-child:not(:empty)::before {
+    .cpt-turn-timing > button:not(:empty)::before {
       content:"";display:inline-block;vertical-align:-2px;width:14px;height:14px;
       margin-inline-end:4px;background:currentColor;
       mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3 18a10 10 0 1 1 18 0M12 14l5-6M5 13h1m6-7v1m6 6h1'/%3E%3Ccircle cx='12' cy='14' r='2.3'/%3E%3C/svg%3E") center/contain no-repeat
     }
   `;
-  const panel = mountTurnPanel?.(timing);
+  const panel = mountTurnPanel?.(rate);
   let timingId;
   let timer, live, refreshTiming = false;
   const pending = new Map();
@@ -818,31 +819,36 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     live.sampled = now;
   }
   function drawTiming(values, estimated) {
-    const speed = values.speed;
+    const average = panel?.stats(timingId)?.average;
+    const speed = average ?? values.speed;
     const hasRate = speed >= 0.05;
     const label = hasRate ? '≈' + speed.toFixed(1) + ' tok/s' : '';
     if (rate.textContent !== label) {
       rate.textContent = label;
       rate.setAttribute('data-pt-level', speed >= 60 ? 'normal' : speed >= 20 ? 'low' : 'critical');
     }
-    const parts = [];
+    let timeLabel = '';
     if (live) {
       const seconds = Math.floor((Date.now() - live.start) / 1000);
-      if (seconds > 0) parts.push(seconds + ' s');
-    } else {
-      if (values.first >= 5) parts.push('TTFT ' + (values.first / 1000).toFixed(2) + ' s');
-      if (values.duration >= 5) parts.push(tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s');
+      if (seconds > 0) timeLabel = seconds + ' s';
+    } else if (values.duration >= 5) {
+      timeLabel = tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s';
     }
-    if (values.summaryOnly) parts.push(tr('turn.stats', '会话统计'));
-    const text = (hasRate && parts.length ? ' · ' : '') + parts.join(' · ');
+    if (rate.hidden !== !hasRate) {
+      rate.hidden = !hasRate;
+      rate.disabled = !hasRate;
+      if (!hasRate) panel?.close();
+    }
+    const text = hasRate && timeLabel ? ' · ' + timeLabel : timeLabel;
     if (elapsed.textContent !== text) elapsed.textContent = text;
     const hidden = !label && !text;
     if (timing.hidden !== hidden) timing.hidden = hidden;
-    const description = tr('turn.stats', '会话统计') + ' · ' + label + text;
-    if (timing.getAttribute('aria-label') !== description) timing.setAttribute('aria-label', description);
-    const hint = estimated ? tr('turn.estimate', '估算速度') : tr('turn.hint', '均速包含工具等待时间');
-    if (timing.title !== hint) timing.title = hint;
-    panel?.update(timingId, speed, estimated, values.trend);
+    const metric = average != null ? tr('turn.average', '会话均速') : tr('turn.liveSpeed', '估算速度');
+    const description = tr('turn.stats', '会话统计') + ' · ' + metric + ' ' + label;
+    if (rate.getAttribute('aria-label') !== description) rate.setAttribute('aria-label', description);
+    const hint = average != null ? tr('turn.sessionHint', '会话均速') : tr('turn.estimate', '估算速度');
+    if (rate.title !== hint) rate.title = hint;
+    panel?.update(timingId, values.speed, estimated, values.trend);
   }
   function tick() {
     sampleReply(Date.now());
@@ -881,7 +887,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       // The stop button disappears before task_complete reaches the report.
       const fallback = pending.get(id);
       if (turn?.completed && turn.completed >= (fallback?.observed ?? 0) &&
-          (turn.duration != null || turn.first != null || turn.speed != null)) {
+          (turn.duration != null || turn.speed != null)) {
         pending.delete(id);
         drawTiming(turn, false);
       } else if (fallback) drawTiming(fallback, true);
@@ -889,7 +895,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         const stats = panel?.stats(id);
         const last = stats?.recent.at(-1);
         if (last) drawTiming({ speed:last.speed, ...stats.lastTurn }, false);
-        else if (stats?.tokens) drawTiming({ summaryOnly:true }, false);
+        else if (stats?.lastTurn) drawTiming(stats.lastTurn, false);
         else return removeTiming();
       }
     }
@@ -1266,7 +1272,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     attached = true;
   }
   return { attach, sync, syncCodexMentions,
-    needsTimingRefresh: () => settings.turnTiming && (refreshTiming || Boolean(live?.usageChanged && panel?.isOpen())),
+    needsTimingRefresh: () => settings.turnTiming && (refreshTiming || Boolean(live?.usageChanged)),
     setTurns(turns) {
       latestTurns = turns ?? {};
       refreshTiming = false;

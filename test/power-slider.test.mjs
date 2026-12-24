@@ -1468,7 +1468,14 @@ test('composer timer follows the active thread and replaces elapsed time with co
   spinner.setAttribute('aria-label', 'Working');
   row.append(spinner);
   doc.body.append(row, root);
-  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }));
+  let stats, panelRate;
+  const panel = {
+    stats: id => id === 'a' ? stats : undefined,
+    update(id, speed) { panelRate = speed; },
+    close() {}, dispose() {}
+  };
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', null, {}, null, null, false, {}, () => panel);
   app.attach();
   try {
     t.mock.timers.enable({ apis:['Date','setInterval'], now:Date.now() });
@@ -1480,12 +1487,19 @@ test('composer timer follows the active thread and replaces elapsed time with co
     assert.match(badge.style.cssText, /position:absolute;inset-block-end:calc\(100% \+ 4px\)/);
     assert.equal(root.hasAttribute('data-cpt-timing-anchor'), true);
     assert.match(badgeText(), /65 s/);
+    const [rate, elapsed] = badge.children;
+    assert.equal(badge.tagName, 'DIV');
+    assert.equal(elapsed.tagName, 'SPAN');
+    assert.equal(rate.tagName, 'BUTTON');
+    assert.ok(rate.hidden && rate.disabled);
     const reply = doc.createElement('div');
     reply.setAttribute('data-turn-response', 'answer');
     reply.textContent = '这是一次速度测试';
     doc.body.append(reply);
     t.mock.timers.tick(1000);
     assert.equal(badgeText(), '≈8.0 tok/s · 66 s');
+    assert.equal(rate.hidden, false);
+    assert.equal(rate.disabled, false);
     assert.equal(badge.children[0].getAttribute('data-pt-level'), 'critical');
     t.mock.timers.tick(1000);
     assert.equal(badgeText(), '≈8.0 tok/s · 67 s');
@@ -1500,7 +1514,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badgeText(), '≈23.5 tok/s · TTFT 0.45 s · 总 66.00 s');
+    assert.equal(badgeText(), '≈23.5 tok/s · 总 66.00 s');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
@@ -1542,5 +1556,22 @@ test('composer timer follows the active thread and replaces elapsed time with co
     t.mock.timers.tick(2000);
     notify('thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:1150 }, last:{ outputTokens:60 } } });
     assert.equal(badgeText(), '≈30.0 tok/s · 16 s');
+    assert.equal(app.needsTimingRefresh(), true);
+    stats = { average:65.3 };
+    app.setTurns({ a:{ started:Date.now()-16000, speed:30 } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(badgeText(), '≈65.3 tok/s · 16 s');
+    assert.equal(rate.getAttribute('data-pt-level'), 'normal');
+    assert.equal(panelRate, 30);
+    spinner.remove();
+    stats = { average:61.2 };
+    app.setTurns({ a:{ completed:Date.now(), duration:16000, speed:27 } });
+    app.sync();
+    assert.equal(badgeText(), '≈61.2 tok/s · 总 16.00 s');
+    assert.equal(panelRate, 27);
+    row.setAttribute('data-app-action-sidebar-thread-id', 'b');
+    app.sync();
+    assert.equal(badge.isConnected, false);
   } finally { app.dispose(); }
 });

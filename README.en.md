@@ -49,7 +49,7 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 ### Usage & Quota
 
 - **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, and 31-day request history (filterable by model, thread, and cache drops). The overview defaults to the last 30 days. Choose the last 7 days, 6 months, 12 months, all time, the current weekly quota period, or a custom date range.
-- **Turn timing** shows estimated speed and elapsed time above the composer. The latest valid request speed, turn TTFT and total duration remain visible after completion. Click to explore speed and cache hits for the last 14 valid requests. Rates marked ≈ use generation timestamps when available and otherwise use request intervals excluding identifiable tool waits. The session average divides sampled output tokens by total sampled seconds.
+- **Turn timing** shows the session average speed and current turn duration above the composer. A live estimate appears until the first valid request is recorded. Click the speed to see the live estimate, latest request speed, turn TTFT and speed and cache hits for the last 14 valid requests. Rates marked ≈ use generation timestamps when available and otherwise use request intervals excluding identifiable tool waits. The session average divides sampled output tokens by total sampled seconds.
 - **Quota Snapshots & Auto-Cycle**: View 5-hour and weekly quota snapshots in one place, with an optional toggle to automatically start the next 5-hour window after reset.
 - **Enhanced Sidebar Usage Ring**: Color-codes the native sidebar usage ring by remaining allowance, displays the lower remaining percentage in the center, and shows reset countdowns on hover or click.
 

@@ -152,7 +152,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     header.textContent = t('stats');
     if (estimated && rate >= 0.05) {
       const current = document.createElement('span');
-      current.textContent = speed(rate);
+      current.textContent = t('live') + ' ' + speed(rate);
       header.append(current);
     }
     const history = stats?.recent ?? [];
@@ -182,6 +182,10 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   const observer = new ResizeObserver(position);
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-expanded', 'false');
+  // Keep mouse clicks from moving focus out of the editor. Tab can still focus the button.
+  button.onmousedown = event => {
+    if (event.button === 0) event.preventDefault();
+  };
   button.onclick = event => {
     event.stopPropagation();
     if (isOpen()) return close();
@@ -221,6 +225,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     dispose() {
       detach();
       panel.ontoggle = null;
+      button.onmousedown = null;
       button.onclick = null;
       panel.remove();
     }
