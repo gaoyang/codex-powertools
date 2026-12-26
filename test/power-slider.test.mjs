@@ -1582,7 +1582,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     }
     app.setTurns({ c:{ completed:Date.now()-1500, duration:1200, speed:8 } });
     app.sync();
-    assert.equal(badgeText(), '≈8.0 tok/s · 总 1.20 s');
+    assert.equal(badgeText(), '≈8.0 tok/s · 总 3.60 s');
     assert.equal(app.needsTimingRefresh(), true);
     app.setTurns({ c:{ completed:Date.now(), duration:1190, speed:9 } });
     app.sync();
@@ -1819,5 +1819,92 @@ test('composer timer clears syncing immediately on turn_aborted and accepts comp
     assert.equal(app.needsTimingRefresh(), false);
     assert.equal(updates.at(-1).syncing, false);
     assert.equal(badgeText(), '≈18.0 tok/s · 总 1.50 s');
+  } finally { app.dispose(); }
+});
+
+test('composer timer shows current turn elapsed while working and full thread total duration when idle', t => {
+  const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  const id = '01a2b302-802b-74e2-adca-47545372f33d';
+  row.setAttribute('data-app-action-sidebar-thread-id', 'local:' + id);
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  doc.body.append(row, root);
+  let threadStats = {
+    turns: 2,
+    active: false,
+    totalMs: 5188,
+    modelMs: 5125,
+    toolMs: null,
+    requests: 2,
+    recent: [{ speed: 3.8 }, { speed: 6.9 }],
+    lastTurn: { duration: 1743, first: 1723 }
+  };
+  const panel = {
+    stats: threadId => threadId === id ? threadStats : undefined,
+    update() {}, close() {}, dispose() {}
+  };
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', null, {}, null, null, false, {}, () => panel, () => {});
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval','setTimeout'], now:Date.now() });
+    const turn2Completed = Date.now() - 10000;
+    app.setTurns({ [id]: { completed: turn2Completed, duration: 1743, speed: 6.9 } });
+    app.sync();
+    const [badge] = root.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
+    // Idle multi-turn thread displays total thread duration across all completed turns.
+    assert.equal(badgeText(), '≈6.9 tok/s · 总 5.19 s');
+
+    // Turn 3 starts: running timer shows only the current turn elapsed seconds.
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(3000);
+    assert.equal(badgeText(), '≈6.9 tok/s · 3 s');
+    t.mock.timers.tick(3400);
+    assert.equal(badgeText(), '≈6.9 tok/s · 6 s');
+
+    // Turn 3 finishes before report scan arrives: pending fallback adds Turn 3 elapsed to prior total.
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    assert.equal(badgeText(), '≈6.9 tok/s · 总 11.59 s');
+
+    // Report scan lands with exact cumulative totalMs across all 3 turns.
+    threadStats = {
+      turns: 3,
+      active: false,
+      totalMs: 11579,
+      modelMs: 11013,
+      toolMs: 483,
+      requests: 4,
+      recent: [{ speed: 3.8 }, { speed: 6.9 }, { speed: 30.1 }, { speed: 52.7 }],
+      lastTurn: { duration: 6391, first: 1274 }
+    };
+    app.setTurns({ [id]: { completed: Date.now(), duration: 6391, first: 1274, speed: 52.7 } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(badgeText(), '≈52.7 tok/s · 总 11.58 s');
+
+    // Turn 4 starts and gets aborted: falls back to full thread totalMs rather than only lastTurn.
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(1500);
+    assert.equal(badgeText(), '≈52.7 tok/s · 1 s');
+    spinner.remove();
+    app.sync();
+    app.setTurns({ [id]: { aborted: Date.now() } });
+    app.sync();
+    assert.equal(badgeText(), '≈52.7 tok/s · 总 11.58 s');
   } finally { app.dispose(); }
 });

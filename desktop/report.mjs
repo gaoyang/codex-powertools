@@ -65,14 +65,15 @@ function summarizeRequests(samples, turns, usage, requests) {
     }
   }
   accepted.sort((a,b) => a.number - b.number);
-  let count = 0, model = 0, tool = 0;
+  let count = 0, model = 0, tool = 0, total = 0;
   for (const entry of turns.values()) {
     if (!entry.timing.aborted) count++;
     model += entry.modelMs;
     tool += entry.toolMs;
+    total += entry.timing.duration ?? (entry.modelMs + entry.toolMs);
   }
   return {
-    turns:count, requests, tokens: usage.total_tokens, modelMs:model || null, toolMs:tool || null,
+    turns:count, requests, tokens: usage.total_tokens, totalMs:total || null, modelMs:model || null, toolMs:tool || null,
     cache: usage.input_tokens ? usage.cached_input_tokens / usage.input_tokens : null,
     average: duration ? output * 1000 / duration : null, peak: duration ? peak : null,
     recent: accepted.slice(-14).map(({ model, ...point }) => point)

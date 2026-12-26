@@ -721,8 +721,16 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const elapsed = document.createElement('span');
   timing.append(rate, elapsed);
   rootStyle.textContent += `
+    .cpt-turn-timing > button {
+      transition:background-color 140ms ease,transform 120ms ease
+    }
+    .cpt-turn-timing > button:active {transform:scale(.97)}
     .cpt-turn-timing > button:is(:hover,:focus-visible,[aria-expanded=true]) {
       background:var(--color-token-list-hover-background,rgba(128,128,128,.12))!important
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .cpt-turn-timing > button {transition:none}
+      .cpt-turn-timing > button:active {transform:none}
     }
     .cpt-turn-timing > button:not(:empty)::before {margin-inline-end:4px}
     .cpt-turn-timing > button::before {
@@ -744,6 +752,18 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const turn = latestTurns[id];
     if (turn?.speed != null) return turn.speed;
     return panel?.stats(id)?.recent?.at(-1)?.speed;
+  }
+  function snapshotTotalDuration(id) {
+    const stats = panel?.stats(id);
+    if (stats?.totalMs != null) return stats.totalMs;
+    const turn = latestTurns[id];
+    if (turn?.completed && turn.duration != null) return turn.duration;
+    return stats?.lastTurn?.duration;
+  }
+  function pendingTotalDuration(id, fallback) {
+    return fallback.baseDuration != null
+      ? fallback.baseDuration + fallback.duration
+      : Math.max(snapshotTotalDuration(id) ?? 0, fallback.duration);
   }
   function isPendingSatisfied(id, fallback) {
     const turn = latestTurns[id];
@@ -858,7 +878,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       clearInterval(timer);
       if (live.id === id && root && !working) {
         pending.set(id, {
-          observed:live.observed, ended:now, duration:Math.max(0, now - live.start), total:live.total,
+          observed:live.observed, ended:now, duration:Math.max(0, now - live.start),
+          baseDuration:live.previousTotalMs, total:live.total,
           row:live.row, provisional:live.provisional, previousCompleted:live.previousCompleted ?? 0
         });
         schedulePendingExpiry(now);
@@ -885,8 +906,19 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const turn = latestTurns[id];
     if (working) {
       if (!live) {
-        if (pending.delete(id)) schedulePendingExpiry(now);
-        live = { id, observed:now, start:now, row, provisional, previousCompleted: turn?.completed ?? 0 };
+        const prevPending = pending.get(id);
+        if (prevPending) {
+          pending.delete(id);
+          schedulePendingExpiry(now);
+        }
+        const stats = panel?.stats(id);
+        const turnActive = Boolean(!prevPending && (stats?.active || (turn?.started && !turn.completed)));
+        live = {
+          id, observed:now, start:now, row, provisional,
+          previousCompleted: turn?.completed ?? 0,
+          previousTotalMs: prevPending ? pendingTotalDuration(id, prevPending)
+            : turnActive ? null : (snapshotTotalDuration(id) ?? 0)
+        };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) live.start = turn.started;
@@ -895,23 +927,21 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       // The stop button disappears before task_complete reaches the report.
       const fallback = pending.get(id);
       const turnCompleted = Boolean(turn?.completed && (turn.duration != null || turn.speed != null));
-      const drawFallbackStats = () => {
-        const stats = panel?.stats(id);
-        const last = stats?.recent?.at(-1);
-        if (last) drawTiming({ speed:last.speed, ...stats.lastTurn });
-        else if (stats?.lastTurn) drawTiming(stats.lastTurn);
-        else { removeTiming(); return false; }
+      const drawCompleted = () => {
+        const speed = snapshotSpeed(id);
+        const duration = snapshotTotalDuration(id);
+        if (speed == null && duration == null) { removeTiming(); return false; }
+        drawTiming({ speed, duration });
         return true;
       };
       if (fallback && isPendingSatisfied(id, fallback)) {
         if (pending.delete(id)) schedulePendingExpiry(now);
-        if (turnCompleted) drawTiming(turn);
-        else if (!drawFallbackStats()) return;
+        if (!drawCompleted()) return;
       } else if (!fallback && turnCompleted) {
-        drawTiming(turn);
+        if (!drawCompleted()) return;
       } else if (fallback) {
-        drawTiming({ duration:fallback.duration, speed:snapshotSpeed(id) });
-      } else if (!drawFallbackStats()) return;
+        drawTiming({ duration:pendingTotalDuration(id, fallback), speed:snapshotSpeed(id) });
+      } else if (!drawCompleted()) return;
     }
     if (timing.parentNode !== root) {
       removeTiming();

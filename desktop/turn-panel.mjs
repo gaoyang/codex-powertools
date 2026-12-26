@@ -8,6 +8,13 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   const view = panel.attachShadow({ mode:'open' });
   view.innerHTML = `
     <style>
+      :host {
+        --oy:100%;--shift:7px;--exit-shift:5px;
+        pointer-events:none;
+        transition:display .14s allow-discrete,overlay .14s allow-discrete;
+      }
+      :host([data-side="bottom"]) {--oy:0%;--shift:-7px;--exit-shift:-5px}
+      :host(:popover-open) {pointer-events:auto}
       article {
         color-scheme:inherit;
         --ink:var(--color-text-primary,var(--color-token-text-primary,light-dark(#212228,#f0f1f4)));
@@ -20,7 +27,26 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         color:var(--ink);background:var(--menu-background-color,var(--surface));
         backdrop-filter:var(--menu-backdrop-filter,none);
         box-shadow:var(--menu-box-shadow,var(--shadow-dropdown-overlay,0 0 0 1px var(--line),0 8px 16px -4px #0003));
-        font:13px/1.45 system-ui;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag
+        font:13px/1.45 system-ui;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag;
+        transform-origin:var(--ox,calc(100% - 28px)) var(--oy);
+        opacity:0;
+        transform:translateY(var(--exit-shift)) scale(.97);
+        transition:
+          opacity .12s cubic-bezier(.4,0,1,1),
+          transform .14s cubic-bezier(.4,0,1,1);
+      }
+      :host(:popover-open) article {
+        opacity:1;
+        transform:none;
+        transition:
+          opacity .16s cubic-bezier(.16,1,.3,1),
+          transform .22s cubic-bezier(.2,1.15,.32,1);
+      }
+      @starting-style {
+        :host(:popover-open) article {
+          opacity:0;
+          transform:translateY(var(--shift)) scale(.96);
+        }
       }
       header,section,footer,figcaption {display:flex;align-items:center;justify-content:space-between;gap:8px}
       header {font-size:14px;font-weight:600;margin-bottom:13px}
@@ -31,6 +57,9 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       figcaption,footer {font-size:11px;color:var(--dim)}
       figcaption b {font-size:12px}
       svg {display:block;width:100%;margin:8px 0;cursor:crosshair;outline-offset:2px}
+      svg .marker,svg #guide {transition:transform 90ms cubic-bezier(.22,1,.36,1),opacity 120ms ease}
+      svg .marker circle:first-child {transition:opacity 140ms ease}
+      svg:is(:hover,:focus-visible) .marker circle:first-child {opacity:.26}
       aside {display:flex;justify-content:space-between;gap:4px;margin-top:8px;color:var(--dim);font-size:11px}
       footer span {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
       footer span[hidden] {display:none}
@@ -44,6 +73,10 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         section {margin-top:5px}
         svg {margin:4px 0}
         hr {margin:9px 0}
+      }
+      @media (prefers-reduced-motion:reduce) {
+        :host,article,svg .marker,svg #guide,svg .marker circle:first-child {transition-duration:0s!important}
+        article {transform:none!important}
       }
     </style>
     <article><header></header><div id="summary"></div><div id="trend"></div><div id="last"></div></article>`;
@@ -94,7 +127,13 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     const line = curve('speed', max);
     const title = t('trend', { count:points.length });
     const average = t('mean', { rate:speed(mean) });
-    const marker = color => `<g fill="var(--${color})"><circle r="7" opacity=".17"/><circle r="3.5" stroke="var(--surface)" stroke-width="1.5"/></g>`;
+    const lastIndex = points.length - 1;
+    const lastPoint = points[lastIndex];
+    const lastX = x(lastIndex);
+    const initGuide = `opacity:0;transform:translate(${lastX}px,0)`;
+    const initSpeed = `transform:translate(${lastX}px,${y(lastPoint.speed,max)}px)`;
+    const initCache = lastPoint.cache == null ? 'display:none' : `transform:translate(${lastX}px,${y(lastPoint.cache,1)}px)`;
+    const marker = (color, style) => `<g class="marker" fill="var(--${color})" style="${style}"><circle r="7" opacity=".17"/><circle r="3.5" stroke="var(--surface)" stroke-width="1.5"/></g>`;
     trend.innerHTML = `<hr><figure>
       <figcaption><b>${title}</b><span>${average}</span></figcaption>
       <svg viewBox="0 0 256 90" role="img" aria-label="${title} · ${average}" tabindex="0">
@@ -106,18 +145,19 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         <path d="${line} L${x(points.length-1)} 89 H${x(0)}Z" fill="url(#wash)"/>
         <path d="${curve('cache',1)}" stroke="var(--green)" fill="none" stroke-width="1.8"/>
         <path d="${line}" stroke="var(--blue)" fill="none" stroke-width="2.3"/>
-        <path id="guide" d="M0 3V86" stroke="var(--dim)" opacity=".45" stroke-dasharray="2 3"/>
-        ${marker('green')}${marker('blue')}
+        <path id="guide" d="M0 3V86" stroke="var(--dim)" stroke-dasharray="2 3" style="${initGuide}"/>
+        ${marker('green', initCache)}${marker('blue', initSpeed)}
       </svg>
       <footer><span>${t('speed')} <b></b></span><span>${t('cache')} <b></b></span></footer>
       <aside><span></span><span></span><span></span></aside>
     </figure>`;
     const svg = $('svg');
+    const guide = $('#guide');
     const [cacheDot, speedDot] = svg.querySelectorAll('g');
     const [rateLabel, cacheLabel] = trend.querySelectorAll('footer b');
     const [output, latency, mode] = trend.querySelectorAll('aside span');
     const clock = new Intl.DateTimeFormat(i18n.intlLocale, { timeStyle:'medium', hour12:false });
-    let index = points.length - 1;
+    let index = lastIndex;
     function select(i, inspecting = true) {
       index = i;
       const p = points[i];
@@ -128,11 +168,11 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       mode.textContent = t(p.streamed ? 'stream' : 'whole');
       rateLabel.textContent = speed(p.speed);
       cacheLabel.textContent = pct(p.cache);
-      $('#guide').style.display = inspecting ? '' : 'none';
-      $('#guide').setAttribute('transform', 'translate(' + x(i) + ' 0)');
-      speedDot.setAttribute('transform', `translate(${x(i)} ${y(p.speed,max)})`);
+      guide.style.opacity = inspecting ? '.45' : '0';
+      guide.style.transform = `translate(${x(i)}px,0)`;
+      speedDot.style.transform = `translate(${x(i)}px,${y(p.speed,max)}px)`;
       cacheDot.style.display = p.cache == null ? 'none' : '';
-      if (p.cache != null) cacheDot.setAttribute('transform', `translate(${x(i)} ${y(p.cache,1)})`);
+      if (p.cache != null) cacheDot.style.transform = `translate(${x(i)}px,${y(p.cache,1)}px)`;
     }
     svg.onpointermove = event => {
       const bounds = svg.getBoundingClientRect();
@@ -144,25 +184,40 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       event.preventDefault();
       select(Math.max(0, Math.min(points.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1))));
     };
-    svg.onpointerleave = svg.onblur = () => select(points.length - 1, false);
-    select(points.length - 1, false);
+    svg.onpointerleave = svg.onblur = () => select(lastIndex, false);
+    select(lastIndex, false);
   }
 
   let id, rate, working, syncing, lastStats, lastLocale, lastWorking;
   const isOpen = () => panel.matches(':popover-open');
-  function position() {
-    if (!isOpen()) return;
-    const anchor = button.getBoundingClientRect();
+  function setOriginX(anchor, width, left) {
+    const center = (anchor.left + anchor.right) / 2 - left;
+    const ox = width > 32 ? Math.max(16, Math.min(width - 16, center)) : width / 2;
+    panel.style.setProperty('--ox', ox + 'px');
+  }
+  function preparePlacement(anchor) {
     const above = anchor.top - 18;
     const below = innerHeight - anchor.bottom - 18;
     const openAbove = above >= 220 || above >= below;
+    panel.dataset.side = openAbove ? 'top' : 'bottom';
     $('article').style.maxHeight = Math.max(80, openAbove ? above : below) + 'px';
-    const left = Math.min(innerWidth - panel.offsetWidth - 10, anchor.right - panel.offsetWidth);
-    const top = openAbove ? anchor.top - panel.offsetHeight - 8 : anchor.bottom + 8;
-    panel.style.left = Math.max(10, left) + 'px';
-    panel.style.top = Math.max(10, top) + 'px';
+    const width = Math.min(314, Math.max(0, innerWidth - 20));
+    const left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width));
+    setOriginX(anchor, width, left);
+    return openAbove;
   }
-  function render() {
+  function place(anchor = button.getBoundingClientRect(), openAbove) {
+    if (!isOpen()) return;
+    if (openAbove == null) openAbove = preparePlacement(anchor);
+    const width = panel.offsetWidth;
+    const left = Math.max(10, Math.min(innerWidth - width - 10, anchor.right - width));
+    const top = Math.max(10, openAbove ? anchor.top - panel.offsetHeight - 8 : anchor.bottom + 8);
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    if (width) setOriginX(anchor, width, left);
+  }
+  const position = () => place();
+  function renderContent() {
     const stats = getStats(id);
     const header = $('header');
     header.textContent = t('stats');
@@ -188,6 +243,9 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       $('#last').innerHTML = '<hr>' + row('modelTime', duration(stats?.modelMs)) +
         row('toolTime', duration(stats?.toolMs)) + row('turnFirst', seconds(stats?.lastTurn?.first));
     }
+  }
+  function render() {
+    renderContent();
     position();
   }
   function close() {
@@ -204,8 +262,11 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     event.stopPropagation();
     if (isOpen()) return close();
     if (!panel.isConnected) document.body.append(panel);
+    renderContent();
+    const anchor = button.getBoundingClientRect();
+    const openAbove = preparePlacement(anchor);
     panel.showPopover({ source:button });
-    render();
+    place(anchor, openAbove);
   };
   panel.ontoggle = () => {
     button.setAttribute('aria-expanded', String(isOpen()));

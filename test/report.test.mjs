@@ -114,7 +114,7 @@ test('request speeds survive cache reuse, deduplicate usage and include requests
   for (let i = 0; i < 2; ++i) {
     const { requests, latestTurns, turnStats } = await buildReport({ home, now, cache });
     assert.deepEqual(turnStats[id], {
-      turns:3, active:true, modelMs:5000, toolMs:null, requests:4, tokens:400, cache:0.75, average:36, peak:60,
+      turns:3, active:true, totalMs:5000, modelMs:5000, toolMs:null, requests:4, tokens:400, cache:0.75, average:36, peak:60,
       lastTurn:{ duration:0, first:null },
       recent:[
         { number:1, time:+now-8000, first:250, streamed:false, speed:60, cache:0.75, output:60, duration:1000 },
@@ -162,6 +162,7 @@ test('archived legacy turns keep their trend beyond the request window', async t
   assert.equal(stats.requests, 2);
   assert.deepEqual(stats.recent.map(p => [p.speed, p.cache]), [[60, .5], [50, .5]]);
   assert.equal(stats.turns, 2);
+  assert.equal(stats.totalMs, 3000);
   assert.equal(stats.average, 55);
 });
 
@@ -232,6 +233,7 @@ test('session speed prefers sustained streams while the chart tracks individual 
   const stats = report.turnStats[id];
   assert.equal(stats.turns, 1);
   assert.equal(stats.requests, 3);
+  assert.equal(stats.totalMs, 11000);
   assert.equal(stats.toolMs, 3000);
   assert.equal(stats.modelMs, 8000);
   assert.equal(stats.average, 80);
