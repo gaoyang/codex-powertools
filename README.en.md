@@ -49,7 +49,7 @@ See [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) for detailed agent installati
 ### Usage & Quota
 
 - **Usage Dashboard**: Track local token usage, input cache hit rate, activity heatmap, model and project breakdowns, and 31-day request history (filterable by model, thread, and cache drops). The overview defaults to the last 30 days. Choose the last 7 days, 6 months, 12 months, all time, the current weekly quota period, or a custom date range.
-- **Turn timing** shows live speed estimates and elapsed time above the composer, retaining the latest valid request speed after completion. Click the gauge for session statistics. After two valid requests, hover over the last 14 requests to explore speed, cache hits, timestamp, output and TTFT. Session averages and peaks prefer streams lasting at least 3 seconds with at least 100 output tokens per model, then other streams, then whole requests excluding identifiable tool waits. Average speed divides selected output tokens by sampled seconds.
+- **Turn Timing & Session Stats**: Shows live speed above the composer, current turn duration while working, and total thread duration with the latest valid request speed when finished (toggleable in Settings). Click the gauge for session statistics and an interactive chart of the last 14 requests—hover to inspect speed, cache hit rate, timestamp, output, TTFT, estimated model time, and tool time. Session averages and peaks prefer streams lasting at least 3 seconds with at least 100 output tokens per model, then other streams, then whole requests excluding identifiable tool waits. Average speed divides selected output tokens by sampled seconds.
 - **Quota Snapshots & Auto-Cycle**: View 5-hour and weekly quota snapshots in one place, with an optional toggle to automatically start the next 5-hour window after reset.
 - **Enhanced Sidebar Usage Ring**: Color-codes the native sidebar usage ring by remaining allowance, displays the lower remaining percentage in the center, and shows reset countdowns on hover or click.
 
@@ -122,12 +122,12 @@ Built with tribute to and inspired by [Agy Powertools](https://github.com/WhiteB
 
 ## Manual Terminal Installation
 
-Clone the repository at the latest stable release tag (currently `v0.7.2`; see [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) and run setup once to register the background daemon (macOS / Windows; no admin rights and no `npm install` needed). If Codex is already open, quit and reopen it once to take effect.
+Clone the repository at the latest stable release tag (currently `v0.8.0`; see [Releases](https://github.com/gaoyang/codex-powertools/releases/latest)) and run setup once to register the background daemon (macOS / Windows; no admin rights and no `npm install` needed). If Codex is already open, quit and reopen it once to take effect.
 
 **Install:**
 
 ```sh
-git clone --branch v0.7.2 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.8.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```

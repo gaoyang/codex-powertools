@@ -48,7 +48,7 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 ### 用量与额度
 
 - **用量看板**：查看本机 Token 用量、输入缓存命中率、分时活动热力图、模型与项目分布，以及近 31 天请求明细（支持按模型、会话和「缓存骤降」筛选）；概览默认显示近 30 天，也可选择近 7 天、近半年、近一年、全部、本轮周额度或自定义日期范围。
-- **对话速度与延迟**：输入框上方显示实时估算速度和本轮耗时，结束后保留最近有效请求的速度。点击仪表图标查看会话统计。累计两次有效请求后，图表展示最近 14 次请求的速度和缓存命中率，悬停可查看时间、输出量和首 Token 延迟。会话均速和峰值按模型优先采用持续至少 3 秒且输出至少 100 Token 的流式样本，其次采用其他流式样本，最后回退到扣除可识别工具等待的请求耗时。均速为所选样本的总输出量除以总采样秒数。
+- **对话速度与延迟**：输入框上方显示实时估算速度，工作时显示本轮耗时，结束后显示会话总耗时与最近有效请求速度（可在设置中关闭）。点击仪表图标查看会话统计与最近 14 次请求的速度和缓存命中率趋势图，悬停可查看时间、输出量、首 Token 延迟、模型估算用时与工具用时。会话均速和峰值按模型优先采用持续至少 3 秒且输出至少 100 Token 的流式样本，其次采用其他流式样本，最后回退到扣除可识别工具等待的请求耗时。均速为所选样本的总输出量除以总采样秒数。
 - **额度快照与自动续期**：集中展示 5 小时 / 每周额度快照，并提供可选的「自动开启下一轮 5 小时额度」开关。
 - **侧栏用量圆环增强**：为侧栏底部的官方用量圆环按剩余比例着色，中心显示 5 小时与每周额度中较低的剩余百分比，悬停或点击即可查看各自重置倒计时。
 
@@ -121,12 +121,12 @@ Agent 安装流程细则见 [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md)。
 
 ## 手动在终端安装
 
-按最新正式稳定版本标签（当前为 `v0.7.2`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
+按最新正式稳定版本标签（当前为 `v0.8.0`，可在 [Releases](https://github.com/gaoyang/codex-powertools/releases/latest) 查看）克隆仓库并运行一次安装即可注册后台守护（支持 macOS / Windows，无需管理员权限与 `npm install`）。如果安装时 Codex 已打开，退出重开一次即可生效。
 
 **安装：**
 
 ```sh
-git clone --branch v0.7.2 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
+git clone --branch v0.8.0 https://github.com/gaoyang/codex-powertools.git ~/.codex-powertools
 cd ~/.codex-powertools
 npm run setup
 ```
