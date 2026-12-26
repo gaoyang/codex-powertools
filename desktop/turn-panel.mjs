@@ -83,15 +83,25 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   const $ = selector => view.querySelector(selector);
   const speed = value => value == null ? '—' : '≈' + value.toFixed(1) + ' tok/s';
   const pct = value => value == null ? '—' : (100 * value).toFixed(1) + '%';
-  const seconds = value => value == null ? '—' : (value / 1000).toFixed(2) + ' s';
   const row = (key, value) => '<section>' + t(key) + '<b>' + value + '</b></section>';
 
   const count = n => n.toLocaleString(i18n.intlLocale);
   function duration(ms) {
-    if (ms == null || ms < 1000) return seconds(ms);
-    const minutes = Math.floor(ms / 60000);
-    return (minutes ? i18n.t('sidebarQuota.minutes', { n:minutes }) + ' ' : '') +
-      Math.floor(ms / 1000 % 60) + i18n.t('overview.unit.second');
+    if (i18n?.formatDuration) return i18n.formatDuration(ms);
+    if (ms == null || !Number.isFinite(ms)) return '—';
+    const clamped = Math.max(0, ms);
+    if (clamped < 60000) return Math.min(59.99, clamped / 1000).toFixed(2) + ' s';
+    const totalSeconds = Math.floor(clamped / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor(totalSeconds % 86400 / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    const parts = days
+      ? [i18n.t('sidebarQuota.days', { n: days }), i18n.t('sidebarQuota.hours', { n: hours }), i18n.t('sidebarQuota.minutes', { n: minutes })]
+      : hours
+        ? [i18n.t('sidebarQuota.hours', { n: hours }), i18n.t('sidebarQuota.minutes', { n: minutes }), seconds + i18n.t('overview.unit.second')]
+        : [i18n.t('sidebarQuota.minutes', { n: minutes }), seconds + i18n.t('overview.unit.second')];
+    return parts.join(i18n.locale === 'en' ? ' ' : '');
   }
   function drawChart(points) {
     const trend = $('#trend');
@@ -164,7 +174,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
       $('figcaption b').textContent = inspecting ? t('point', { number:p.number }) : title;
       $('figcaption span').textContent = inspecting ? clock.format(p.time) : average;
       output.textContent = t('output') + ' ' + compact.format(p.output);
-      latency.textContent = 'TTFT ' + (p.first == null ? '—' : '≈' + seconds(p.first));
+      latency.textContent = 'TTFT ' + (p.first == null ? '—' : '≈' + duration(p.first));
       mode.textContent = t(p.streamed ? 'stream' : 'whole');
       rateLabel.textContent = speed(p.speed);
       cacheLabel.textContent = pct(p.cache);
@@ -241,7 +251,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
         row('last', speed(last?.speed)) + row('cache', pct(stats?.cache));
       drawChart(history);
       $('#last').innerHTML = '<hr>' + row('modelTime', duration(stats?.modelMs)) +
-        row('toolTime', duration(stats?.toolMs)) + row('turnFirst', seconds(stats?.lastTurn?.first));
+        row('toolTime', duration(stats?.toolMs)) + row('turnFirst', duration(stats?.lastTurn?.first));
     }
   }
   function render() {

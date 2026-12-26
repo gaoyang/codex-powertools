@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { installTurnPanel } from '../desktop/turn-panel.mjs';
+import { MESSAGES, installI18n } from '../desktop/i18n.mjs';
 
 function createPanelEnv(anchorRect, viewport = { innerWidth: 1000, innerHeight: 700 }) {
   function makeStyle() {
@@ -106,7 +107,7 @@ function createPanelEnv(anchorRect, viewport = { innerWidth: 1000, innerHeight: 
           open = false;
           node.ontoggle?.();
         };
-        node._parts = { article, guide, cacheDot, speedDot, svg, trend };
+        node._parts = { article, guide, cacheDot, speedDot, svg, trend, last };
       }
       return node;
     }
@@ -195,4 +196,61 @@ test('serialized turn panel prepares direction and origin before opening and def
   assert.equal(panel.style.top, '66px');
 
   api.dispose();
+});
+
+test('turn panel formats sub-minute, minute, hour, and day durations consistently with i18n.formatDuration', () => {
+  const anchor = { left: 820, right: 940, top: 620, bottom: 642 };
+  const env = createPanelEnv(anchor);
+  const store = new Map();
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: k => store.has(k) ? store.get(k) : null,
+      setItem: (k, v) => store.set(k, String(v))
+    }
+  });
+  let i18n;
+  try {
+    i18n = installI18n(MESSAGES, 'en-US');
+    let stats = {
+      turns: 2,
+      requests: 3,
+      tokens: 1200,
+      average: 48.2,
+      peak: 64.5,
+      cache: 0.5,
+      modelMs: 2500000,
+      toolMs: 310000,
+      lastTurn: { first: 5610 },
+      recent: []
+    };
+    const api = env.install(env.button, i18n, () => stats, env.compact);
+    const { last } = env.getPanel()._parts;
+
+    api.update('thread-1', 34.5, false, false);
+    env.button.onclick({ stopPropagation() {} });
+    assert.match(last.innerHTML, /<b>41m 40s<\/b>/);
+    assert.match(last.innerHTML, /<b>5m 10s<\/b>/);
+    assert.match(last.innerHTML, /<b>5\.61 s<\/b>/);
+
+    stats = { ...stats, modelMs: 3665000, toolMs: 2400, lastTurn: { first: 75000 } };
+    api.update('thread-1', 34.5, false, false);
+    assert.match(last.innerHTML, /<b>1h 1m 5s<\/b>/);
+    assert.match(last.innerHTML, /<b>2\.40 s<\/b>/);
+    assert.match(last.innerHTML, /<b>1m 15s<\/b>/);
+
+    i18n.setPreference('zh-CN');
+    api.update('thread-1', 34.5, false, false);
+    assert.match(last.innerHTML, /<b>1小时1分5秒<\/b>/);
+    assert.match(last.innerHTML, /<b>2\.40 s<\/b>/);
+    assert.match(last.innerHTML, /<b>1分15秒<\/b>/);
+
+    api.dispose();
+  } finally {
+    i18n?.dispose();
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else Object.defineProperty(globalThis, 'localStorage', prevStorage);
+  }
 });

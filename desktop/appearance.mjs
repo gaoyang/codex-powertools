@@ -833,6 +833,25 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     notifyTimingRefresh();
   }
+  function formatDuration(ms, options) {
+    if (i18n?.formatDuration) return i18n.formatDuration(ms, options);
+    if (ms == null || !Number.isFinite(ms)) return '—';
+    const clamped = Math.max(0, ms);
+    if (clamped < 60000) {
+      return (options?.subsecond === false ? String(Math.floor(clamped / 1000)) : Math.min(59.99, clamped / 1000).toFixed(2)) + ' s';
+    }
+    const totalSeconds = Math.floor(clamped / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor(totalSeconds % 86400 / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    const parts = days
+      ? [tr('sidebarQuota.days', days + '天', { n: days }), tr('sidebarQuota.hours', hours + '小时', { n: hours }), tr('sidebarQuota.minutes', minutes + '分', { n: minutes })]
+      : hours
+        ? [tr('sidebarQuota.hours', hours + '小时', { n: hours }), tr('sidebarQuota.minutes', minutes + '分', { n: minutes }), seconds + tr('overview.unit.second', '秒')]
+        : [tr('sidebarQuota.minutes', minutes + '分', { n: minutes }), seconds + tr('overview.unit.second', '秒')];
+    return parts.join(i18n?.locale === 'en' ? ' ' : '');
+  }
   function drawTiming(values) {
     const speed = values.speed;
     const hasRate = speed >= 0.05;
@@ -844,10 +863,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     }
     let timeLabel = '';
     if (live) {
-      const seconds = Math.floor((Date.now() - live.start) / 1000);
-      if (seconds > 0) timeLabel = seconds + ' s';
+      const elapsedMs = Date.now() - live.start;
+      if (elapsedMs >= 1000) timeLabel = formatDuration(elapsedMs, { subsecond: false });
     } else if (values.duration >= 5) {
-      timeLabel = tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s';
+      timeLabel = tr('turn.total', '总') + ' ' + formatDuration(values.duration);
     }
     const showButton = hasRate || Boolean(live) || Boolean(timeLabel);
     if (rate.hidden !== !showButton) {

@@ -815,6 +815,24 @@ export function installI18n(messages, initialHostLocale) {
       if (precision === 'day') return day;
       return day + ' ' + date.toTimeString().slice(0, precision === 'minute' ? 5 : 8);
     },
+    formatDuration(ms, { subsecond = true } = {}) {
+      if (ms == null || !Number.isFinite(ms)) return '—';
+      const clamped = Math.max(0, ms);
+      if (clamped < 60000) {
+        return (subsecond ? Math.min(59.99, clamped / 1000).toFixed(2) : String(Math.floor(clamped / 1000))) + ' s';
+      }
+      const totalSeconds = Math.floor(clamped / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor(totalSeconds % 86400 / 3600);
+      const minutes = Math.floor(totalSeconds % 3600 / 60);
+      const seconds = totalSeconds % 60;
+      const parts = days
+        ? [t('sidebarQuota.days', { n: days }), t('sidebarQuota.hours', { n: hours }), t('sidebarQuota.minutes', { n: minutes })]
+        : hours
+          ? [t('sidebarQuota.hours', { n: hours }), t('sidebarQuota.minutes', { n: minutes }), seconds + t('overview.unit.second')]
+          : [t('sidebarQuota.minutes', { n: minutes }), seconds + t('overview.unit.second')];
+      return parts.join(currentLocale === 'en' ? ' ' : '');
+    },
     get locale() { return currentLocale; },
     get intlLocale() { return currentLocale === 'zh-CN' ? 'zh-CN' : 'en-US'; },
     get preference() { return preference; },

@@ -1486,7 +1486,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     assert.equal(badge.className, 'cpt-turn-timing');
     assert.match(badge.style.cssText, /position:absolute;inset-block-end:calc\(100% \+ 4px\)/);
     assert.equal(root.hasAttribute('data-cpt-timing-anchor'), true);
-    assert.match(badgeText(), /65 s/);
+    assert.match(badgeText(), /1分5秒/);
     const [rate, elapsed] = badge.children;
     assert.equal(badge.tagName, 'DIV');
     assert.equal(elapsed.tagName, 'SPAN');
@@ -1500,25 +1500,25 @@ test('composer timer follows the active thread and replaces elapsed time with co
     doc.body.append(reply);
     // Elapsed clock ticks without frontend token guessing before the first snapshot arrives.
     t.mock.timers.tick(1000);
-    assert.equal(badgeText(), ' · 66 s');
+    assert.equal(badgeText(), ' · 1分6秒');
     assert.equal(rate.hidden, false);
     assert.equal(rate.disabled, false);
     assert.equal(rate.getAttribute('data-pt-level'), null);
     t.mock.timers.tick(1000);
-    assert.equal(badgeText(), ' · 67 s');
+    assert.equal(badgeText(), ' · 1分7秒');
     spinner.remove();
     app.sync();
     assert.equal(app.needsTimingRefresh(), true);
     assert.equal(badge.isConnected, true);
-    assert.equal(badgeText(), ' · 总 67.00 s');
+    assert.equal(badgeText(), ' · 总 1分7秒');
     app.setTurns({ a:{ completed:Date.now()-90000, duration:500 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), true);
-    assert.equal(badgeText(), ' · 总 67.00 s');
+    assert.equal(badgeText(), ' · 总 1分7秒');
     app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badgeText(), '≈23.5 tok/s · 总 66.00 s');
+    assert.equal(badgeText(), '≈23.5 tok/s · 总 1分6秒');
     assert.equal(rate.getAttribute('data-pt-level'), 'low');
     assert.equal(rate.title ?? '', '');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
@@ -1907,4 +1907,70 @@ test('composer timer shows current turn elapsed while working and full thread to
     app.sync();
     assert.equal(badgeText(), '≈52.7 tok/s · 总 11.58 s');
   } finally { app.dispose(); }
+});
+
+test('composer timer formats multi-minute and multi-hour durations consistently with locale', async t => {
+  const { MESSAGES, installI18n } = await import('../desktop/i18n.mjs');
+  const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', '');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  const id = '11111111-2222-3333-4444-555555555555';
+  row.setAttribute('data-app-action-sidebar-thread-id', id);
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  doc.body.append(row, root);
+  let threadStats = {
+    turns: 12,
+    active: false,
+    totalMs: 2802800,
+    modelMs: 2500000,
+    toolMs: 310000,
+    requests: 40,
+    recent: [{ speed: 34.5 }],
+    lastTurn: { duration: 15000, first: 5610 }
+  };
+  const panel = {
+    stats: threadId => threadId === id ? threadStats : undefined,
+    update() {}, close() {}, dispose() {}
+  };
+  const i18n = installI18n(MESSAGES, 'en-US');
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', i18n, {}, null, null, false, {}, () => panel, () => {});
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval','setTimeout'], now:Date.now() });
+    app.setTurns({ [id]: { completed: Date.now() - 1000, duration: 15000, speed: 34.5 } });
+    app.sync();
+    const [badge] = root.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
+    assert.equal(badgeText(), '≈34.5 tok/s · Total 46m 42s');
+
+    threadStats = { ...threadStats, totalMs: 3665000 };
+    app.sync();
+    assert.equal(badgeText(), '≈34.5 tok/s · Total 1h 1m 5s');
+
+    i18n.setPreference('zh-CN');
+    app.repaint();
+    assert.equal(badgeText(), '≈34.5 tok/s · 总 1小时1分5秒');
+
+    row.append(spinner);
+    app.setTurns({ [id]: { started: Date.now() - 125000, speed: 34.5 } });
+    app.sync();
+    assert.equal(badgeText(), '≈34.5 tok/s · 2分5秒');
+
+    i18n.setPreference('en');
+    app.repaint();
+    assert.equal(badgeText(), '≈34.5 tok/s · 2m 5s');
+  } finally {
+    app.dispose();
+    i18n.dispose();
+  }
 });

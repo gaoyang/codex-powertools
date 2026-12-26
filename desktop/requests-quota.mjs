@@ -34,7 +34,23 @@ export function installRecords(view, report, i18n) {
     options($('#request-thread'), tr('requests.allThreads', '全部会话'),
       Object.values(report.threads).map(t => [t.id, t.title]));
   }
-  const seconds = ms => ms == null ? '—' : (ms / 1000).toFixed(2) + ' s';
+  function formatDuration(ms) {
+    if (i18n?.formatDuration) return i18n.formatDuration(ms);
+    if (ms == null || !Number.isFinite(ms)) return '—';
+    const clamped = Math.max(0, ms);
+    if (clamped < 60000) return Math.min(59.99, clamped / 1000).toFixed(2) + ' s';
+    const totalSeconds = Math.floor(clamped / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor(totalSeconds % 86400 / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    const parts = days
+      ? [tr('sidebarQuota.days', days + '天', { n: days }), tr('sidebarQuota.hours', hours + '小时', { n: hours }), tr('sidebarQuota.minutes', minutes + '分', { n: minutes })]
+      : hours
+        ? [tr('sidebarQuota.hours', hours + '小时', { n: hours }), tr('sidebarQuota.minutes', minutes + '分', { n: minutes }), seconds + tr('overview.unit.second', '秒')]
+        : [tr('sidebarQuota.minutes', minutes + '分', { n: minutes }), seconds + tr('overview.unit.second', '秒')];
+    return parts.join(i18n?.locale === 'en' ? ' ' : '');
+  }
   function requests() {
     ensureFormatters();
     const query = $('#query').value.trim().toLocaleLowerCase();
@@ -57,7 +73,7 @@ export function installRecords(view, report, i18n) {
       const hit = r.input ? (r.cached/r.input*100).toFixed(1)+'%' : '—';
       for (const v of [number.format(r.input),number.format(r.cached),hit,number.format(r.output),number.format(r.total)]) row.append(el('td',v,'numeric'));
       const speed = r.speed;
-      for (const value of [speed == null ? '—' : '≈' + speed.toFixed(1) + ' tok/s', seconds(r.turn?.first), seconds(r.turn?.duration)]) {
+      for (const value of [speed == null ? '—' : '≈' + speed.toFixed(1) + ' tok/s', formatDuration(r.turn?.first), formatDuration(r.turn?.duration)]) {
         row.append(el('td', value, 'numeric'));
       }
       if (r.cacheDrop) {

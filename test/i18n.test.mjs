@@ -386,3 +386,40 @@ test('appearance repaint updates palette labels, color stop aria-labels, and pre
     i18n.dispose();
   });
 });
+
+test('installI18n.formatDuration converts units consistently across locales and boundaries', () => {
+  const store = new Map();
+  withGlobals({
+    document: { documentElement: { lang: 'en-US' }, querySelector: () => null },
+    window: { addEventListener() {}, removeEventListener() {} },
+    navigator: { language: 'en-US', languages: ['en-US'] },
+    localStorage: {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); }
+    }
+  }, () => {
+    const i18n = installI18n(MESSAGES, 'en-US');
+    assert.equal(i18n.formatDuration(null), '—');
+    assert.equal(i18n.formatDuration(undefined), '—');
+    assert.equal(i18n.formatDuration(0), '0.00 s');
+    assert.equal(i18n.formatDuration(450), '0.45 s');
+    assert.equal(i18n.formatDuration(5610), '5.61 s');
+    assert.equal(i18n.formatDuration(59999), '59.99 s');
+    assert.equal(i18n.formatDuration(16000, { subsecond: false }), '16 s');
+    assert.equal(i18n.formatDuration(60000), '1m 0s');
+    assert.equal(i18n.formatDuration(66000, { subsecond: false }), '1m 6s');
+    assert.equal(i18n.formatDuration(2802800), '46m 42s');
+    assert.equal(i18n.formatDuration(3600000), '1h 0m 0s');
+    assert.equal(i18n.formatDuration(3665000), '1h 1m 5s');
+    assert.equal(i18n.formatDuration(90065000), '1d 1h 1m');
+
+    i18n.setPreference('zh-CN');
+    assert.equal(i18n.formatDuration(5610), '5.61 s');
+    assert.equal(i18n.formatDuration(16000, { subsecond: false }), '16 s');
+    assert.equal(i18n.formatDuration(60000), '1分0秒');
+    assert.equal(i18n.formatDuration(2802800), '46分42秒');
+    assert.equal(i18n.formatDuration(3665000), '1小时1分5秒');
+    assert.equal(i18n.formatDuration(90065000), '1天1小时1分');
+    i18n.dispose();
+  });
+});
