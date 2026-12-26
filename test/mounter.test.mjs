@@ -403,3 +403,43 @@ test('closing mounter aborts in-flight scan signal without polluting file cache'
   assert.equal(seenSignal?.aborted, true);
   await ready;
 });
+
+test('forced timing refresh queues a fresh follow-up scan when another scan is already in flight', async () => {
+  let clock = Date.parse('2026-12-26T15:00:00Z');
+  let respond;
+  let buildCount = 0;
+  let releaseFirst;
+  const mount = await createSidebarMounter({
+    watch: true,
+    reportGraceMs: 0,
+    home: '/tmp/codex-inflight',
+    localHomes: async home => [home],
+    readCodexLocale: async () => 'zh-CN',
+    now: () => new Date(clock),
+    createListener: (_exchange, handler) => {
+      respond = handler;
+      const fn = () => {};
+      fn.close = () => {};
+      return fn;
+    },
+    buildReport: async ({ now }) => {
+      buildCount++;
+      if (buildCount === 1) await new Promise(resolve => { releaseFirst = resolve; });
+      return { generatedAt: now.toISOString(), latestTurns: { a: { completed: +now, speed: 15 } } };
+    },
+    runOnPages: async () => [{ mounted: true, visible: true }]
+  });
+
+  await mount('9222');
+  assert.equal(buildCount, 1);
+
+  clock += 200;
+  const pendingReply = respond({ timingRefresh: true });
+  releaseFirst();
+  const reply = await pendingReply;
+
+  assert.equal(buildCount, 2);
+  assert.equal(reply.timingRefresh, true);
+  assert.equal(reply.report.generatedAt, '2026-12-26T15:00:00.200Z');
+  mount.close();
+});

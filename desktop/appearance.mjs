@@ -736,7 +736,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   let timer, pendingTimer, live;
   const pending = new Map();
   const PENDING_TTL = 30000;
-  const USAGE_TTL = 15000;
+  const USAGE_TTL = 8000;
   function notifyTimingRefresh() {
     if (settings.turnTiming) onTimingRefresh?.();
   }
@@ -747,7 +747,10 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   }
   function isPendingSatisfied(id, fallback) {
     const turn = latestTurns[id];
-    return Boolean(turn?.completed && turn.completed >= fallback.observed &&
+    const baseline = fallback.previousCompleted > 0 ? fallback.previousCompleted : null;
+    if (turn?.aborted && (baseline != null ? turn.aborted > baseline : turn.aborted >= fallback.observed)) return true;
+    return Boolean(turn?.completed &&
+      (baseline != null ? turn.completed > baseline : turn.completed >= fallback.observed) &&
       (turn.duration != null || turn.speed != null));
   }
   function schedulePendingExpiry(now = Date.now()) {
@@ -799,10 +802,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (target.total != null && total <= target.total) return;
     target.total = total;
     if (active) {
-      const current = panel?.stats(live.id)?.requests;
+      const stats = panel?.stats(live.id);
+      const current = stats?.requests;
       live.usagePending = {
         since: Date.now(),
-        minRequests: typeof current === 'number' ? current + 1 : null
+        minRequests: typeof current === 'number' ? current + 1 : null,
+        baseTokens: typeof stats?.tokens === 'number' ? stats.tokens : null
       };
       drawTiming({ speed: snapshotSpeed(live.id) });
     }
@@ -856,7 +861,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       if (live.id === id && root && !working) {
         pending.set(id, {
           observed:live.observed, ended:now, duration:Math.max(0, now - live.start), total:live.total,
-          row:live.row, provisional:live.provisional
+          row:live.row, provisional:live.provisional, previousCompleted:live.previousCompleted ?? 0
         });
         schedulePendingExpiry(now);
         notifyTimingRefresh();
@@ -883,7 +888,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (working) {
       if (!live) {
         if (pending.delete(id)) schedulePendingExpiry(now);
-        live = { id, observed:now, start:now, row, provisional };
+        live = { id, observed:now, start:now, row, provisional, previousCompleted: turn?.completed ?? 0 };
         timer = setInterval(tick, 1000);
       }
       if (turn?.started && !turn.completed) live.start = turn.started;
@@ -891,18 +896,24 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     } else {
       // The stop button disappears before task_complete reaches the report.
       const fallback = pending.get(id);
-      if (turn?.completed && turn.completed >= (fallback?.observed ?? 0) &&
-          (turn.duration != null || turn.speed != null)) {
-        if (pending.delete(id)) schedulePendingExpiry(now);
-        drawTiming(turn);
-      } else if (fallback) drawTiming({ duration:fallback.duration, speed:snapshotSpeed(id) });
-      else {
+      const turnCompleted = Boolean(turn?.completed && (turn.duration != null || turn.speed != null));
+      const drawFallbackStats = () => {
         const stats = panel?.stats(id);
         const last = stats?.recent?.at(-1);
         if (last) drawTiming({ speed:last.speed, ...stats.lastTurn });
         else if (stats?.lastTurn) drawTiming(stats.lastTurn);
-        else return removeTiming();
-      }
+        else { removeTiming(); return false; }
+        return true;
+      };
+      if (fallback && isPendingSatisfied(id, fallback)) {
+        if (pending.delete(id)) schedulePendingExpiry(now);
+        if (turnCompleted) drawTiming(turn);
+        else if (!drawFallbackStats()) return;
+      } else if (!fallback && turnCompleted) {
+        drawTiming(turn);
+      } else if (fallback) {
+        drawTiming({ duration:fallback.duration, speed:snapshotSpeed(id) });
+      } else if (!drawFallbackStats()) return;
     }
     if (timing.parentNode !== root) {
       removeTiming();
@@ -1255,6 +1266,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     clearInterval(timer);
     clearTimeout(pendingTimer);
     pendingTimer = null;
+    pending.clear();
     removeTiming();
     panel?.dispose();
     cancelSampleAnim();
@@ -1304,9 +1316,12 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
       latestTurns = turns ?? {};
       prunePending();
       if (live?.usagePending) {
-        const reqs = panel?.stats(live.id)?.requests;
+        const stats = panel?.stats(live.id);
+        const reqs = stats?.requests;
+        const tokens = stats?.tokens;
         if (live.usagePending.minRequests == null ||
             (typeof reqs === 'number' && reqs >= live.usagePending.minRequests) ||
+            (typeof live.usagePending.baseTokens === 'number' && typeof tokens === 'number' && tokens > live.usagePending.baseTokens) ||
             Date.now() - live.usagePending.since >= USAGE_TTL) {
           live.usagePending = null;
         }

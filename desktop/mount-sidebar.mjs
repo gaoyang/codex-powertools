@@ -92,6 +92,7 @@ export async function createSidebarMounter(values = {}) {
   let lastBuiltAt = 0;
   let pendingReport = null;
   let refreshPromise;
+  let queuedForce = false;
   let readyPromise = null;
   let readyResolve = null;
   let lastMountedKey = '';
@@ -113,27 +114,35 @@ export async function createSidebarMounter(values = {}) {
         readyPromise = new Promise(resolve => { readyResolve = resolve; });
       }
       refreshPromise = (async () => {
-        const homes = await resolveHomes(currentHome, home);
-        const uniqueHomes = [...new Set(homes.map(dir => path.resolve(dir)))];
-        const resolvedCurrent = path.resolve(currentHome);
-        const now = nowFn();
-        const signal = closeController.signal;
-        if (uniqueHomes.length === 1 && uniqueHomes[0] === resolvedCurrent) {
-          report = await build({ homes: uniqueHomes, cache, now, signal });
-          currentReport = report;
-          currentCache?.clear();
-        } else {
-          [report, currentReport] = await Promise.all([
-            build({ homes: uniqueHomes, cache, now, signal }),
-            build({ home: currentHome, cache: currentCache, now, signal })
-          ]);
-        }
-        if (report) {
-          lastBuiltAt = nowFn().getTime();
-          pendingReport = null;
-          finishReady();
-        }
-      })().finally(() => { refreshPromise = undefined; });
+        do {
+          queuedForce = false;
+          const homes = await resolveHomes(currentHome, home);
+          const uniqueHomes = [...new Set(homes.map(dir => path.resolve(dir)))];
+          const resolvedCurrent = path.resolve(currentHome);
+          const now = nowFn();
+          const signal = closeController.signal;
+          if (uniqueHomes.length === 1 && uniqueHomes[0] === resolvedCurrent) {
+            report = await build({ homes: uniqueHomes, cache, now, signal });
+            currentReport = report;
+            currentCache?.clear();
+          } else {
+            [report, currentReport] = await Promise.all([
+              build({ homes: uniqueHomes, cache, now, signal }),
+              build({ home: currentHome, cache: currentCache, now, signal })
+            ]);
+          }
+          if (report) {
+            lastBuiltAt = nowFn().getTime();
+            pendingReport = null;
+            finishReady();
+          }
+        } while (queuedForce && !closeController.signal.aborted);
+      })().finally(() => {
+        queuedForce = false;
+        refreshPromise = undefined;
+      });
+    } else if (force) {
+      queuedForce = true;
     }
     return refreshPromise;
   }

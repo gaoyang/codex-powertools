@@ -1748,3 +1748,75 @@ test('composer timer resolves real session id from data-sidebar-archive-thread-i
     assert.equal(updates.at(-1).syncing, false);
   } finally { app.dispose(); }
 });
+
+test('composer timer clears syncing immediately on turn_aborted and accepts completions newer than previous turn', t => {
+  const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  row.setAttribute('data-app-action-sidebar-thread-id', 'local:01a2b2e9-1111-7182-9bd9-17de305ec758');
+  const id = '01a2b2e9-1111-7182-9bd9-17de305ec758';
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  doc.body.append(row, root);
+  const updates = [];
+  let threadStats = {
+    requests: 1,
+    tokens: 500,
+    recent: [{ speed: 12 }],
+    lastTurn: { duration: 2000, first: 400 }
+  };
+  const panel = {
+    stats: () => threadStats,
+    update(threadId, speed, active, syncing) { updates.push({ id: threadId, speed, active, syncing }); },
+    close() {}, dispose() {}
+  };
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', null, {}, null, null, false, {}, () => panel, () => {});
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval','setTimeout'], now:Date.now() });
+    const prevCompleted = Date.now() - 10000;
+    app.setTurns({ [id]: { completed: prevCompleted, duration: 2000, speed: 12 } });
+    app.sync();
+
+    // Aborted turn clears syncing immediately once turn_aborted arrives instead of waiting 30s.
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(800);
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    assert.equal(updates.at(-1).syncing, true);
+    app.setTurns({ [id]: { aborted: Date.now() } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(updates.at(-1).syncing, false);
+    const [badge] = root.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
+    assert.equal(badgeText(), '≈12.0 tok/s · 总 2.00 s');
+
+    // Follow-up turn whose completed timestamp is slightly before DOM observed still clears syncing
+    // as long as it is strictly newer than the previous completed turn.
+    app.setTurns({ [id]: { completed: prevCompleted, duration: 2000, speed: 12 } });
+    app.sync();
+    const completedSlightlyEarly = Date.now() - 50;
+    row.append(spinner);
+    app.sync();
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    app.setTurns({ [id]: { completed: completedSlightlyEarly, duration: 1500, speed: 18 } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(updates.at(-1).syncing, false);
+    assert.equal(badgeText(), '≈18.0 tok/s · 总 1.50 s');
+  } finally { app.dispose(); }
+});
