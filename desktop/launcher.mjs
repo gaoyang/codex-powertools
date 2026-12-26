@@ -68,6 +68,7 @@ async function main() {
       if (!stopping) throw Error('新版在验证完成前停止');
       store.save({ started: false });
     }
+    if (stopping) process.exit(0);
   } catch (error) {
     failed(error.message);
   }

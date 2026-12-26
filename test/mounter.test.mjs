@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { scan } from '../desktop/history.mjs';
 import { createSidebarMounter, probeSidebar } from '../desktop/mount-sidebar.mjs';
 import { installSidebar, mountEntry } from '../desktop/renderer.mjs';
 
@@ -173,4 +177,229 @@ test('turn completion refreshes the report on the next probe and resumes normal 
   clock += 5000;
   await mount();
   assert.deepEqual(sent, ['2026-12-02T00:00:00.000Z', '2026-12-02T00:00:05.000Z']);
+});
+
+test('event-driven timing refresh updates reports immediately via the page listener and survives scan errors', async () => {
+  let clock = Date.parse('2026-12-02T00:00:00Z');
+  let failBuild = false;
+  let pageState = null;
+  let respond;
+  const calls = [];
+  const mount = await createSidebarMounter({
+    watch: true,
+    home: '/tmp/codex-single',
+    localHomes: async home => [home],
+    readCodexLocale: async () => 'zh-CN',
+    now: () => new Date(clock),
+    createListener: (_exchange, handler) => {
+      respond = handler;
+      const fn = () => {};
+      fn.close = () => {};
+      return fn;
+    },
+    buildReport: async ({ now }) => {
+      if (failBuild) throw Error('disk busy');
+      return { generatedAt: now.toISOString(), latestTurns: { a: { completed: +now, speed: 12 } } };
+    },
+    runOnPages: async (_port, fn, arg) => {
+      calls.push(fn.name);
+      if (fn === probeSidebar) {
+        const upToDate = pageState?.generatedAt === arg.generatedAt
+          && pageState?.currentGeneratedAt === arg.currentGeneratedAt;
+        return [{ mounted: true, visible: true, upToDate }];
+      }
+      pageState = { generatedAt: arg.report.generatedAt, currentGeneratedAt: arg.report.generatedAt };
+      return [{ mounted: true, visible: true }];
+    }
+  });
+
+  await mount('9222');
+  assert.deepEqual(calls, ['installSidebar']);
+
+  // Turn completes 200ms later: listener pushes fresh report immediately without waiting for 5s poll.
+  clock += 200;
+  const reply = await respond({ timingRefresh: true });
+  assert.equal(reply.timingRefresh, true);
+  assert.equal(reply.report.generatedAt, '2026-12-02T00:00:00.200Z');
+  assert.equal('currentReport' in reply, false);
+  // Simulate renderer applying reply.report via api.update().
+  pageState = { generatedAt: reply.report.generatedAt, currentGeneratedAt: reply.report.generatedAt };
+
+  // Next 5s poll only needs lightweight probeSidebar because lastMountedKey and pageState both match.
+  clock += 5000;
+  await mount('9222');
+  assert.deepEqual(calls, ['installSidebar', 'probeSidebar']);
+
+  // Transient scan error returns an error payload instead of throwing and closing the listener socket.
+  failBuild = true;
+  const failed = await respond({ timingRefresh: true });
+  assert.deepEqual(failed, { timingRefresh: true, error: true });
+  mount.close();
+});
+
+test('watch mode mounts immediately while initial scan is slow and pushes the real report once ready', async () => {
+  let clock = Date.parse('2026-12-26T14:50:00Z');
+  let resolveBuild;
+  let buildCount = 0;
+  let pageState = null;
+  const calls = [];
+
+  const mount = await createSidebarMounter({
+    watch: true,
+    reportGraceMs: 5,
+    home: '/tmp/codex-slow',
+    localHomes: async home => [home],
+    readCodexLocale: async () => 'zh-CN',
+    now: () => new Date(clock),
+    createListener: () => {
+      const fn = () => {};
+      fn.close = () => {};
+      return fn;
+    },
+    buildReport: ({ now }) => {
+      buildCount++;
+      const generatedAt = now.toISOString();
+      return new Promise(resolve => {
+        resolveBuild = () => resolve({ generatedAt, tag: buildCount });
+      });
+    },
+    runOnPages: async (_port, fn, arg) => {
+      calls.push({ fn: fn.name, pendingReport: Boolean(arg.pendingReport), tag: arg.report?.tag });
+      if (fn === probeSidebar) {
+        const upToDate = Boolean(arg.pendingReport) || (
+          !pageState?.pendingReport
+          && pageState?.generatedAt === arg.generatedAt
+          && pageState?.currentGeneratedAt === arg.currentGeneratedAt
+        );
+        return [{ mounted: Boolean(pageState), visible: Boolean(pageState), upToDate }];
+      }
+      assert.equal(fn, installSidebar);
+      if (arg.pendingReport) {
+        assert.ok(arg.report.periods?.today?.cells?.length > 0);
+        assert.ok(arg.report.periods?.rolling?.cells?.length > 0);
+        assert.deepEqual(arg.report.requests, []);
+        assert.deepEqual(arg.report.turnStats, {});
+      }
+      pageState = {
+        instance: arg.instance,
+        pendingReport: Boolean(arg.pendingReport),
+        generatedAt: arg.report.generatedAt,
+        currentGeneratedAt: (arg.currentReport ?? arg.report).generatedAt
+      };
+      return [{ mounted: true, visible: true }];
+    }
+  });
+
+  mount.warmup();
+  const ready = mount.waitReady();
+  assert.ok(ready);
+
+  // Initial mount must not block on the slow scan.
+  const first = await mount('9222');
+  assert.deepEqual(first, [{ mounted: true, visible: true }]);
+  assert.equal(buildCount, 1);
+  assert.deepEqual(calls, [{ fn: 'installSidebar', pendingReport: true, tag: undefined }]);
+
+  // Poll while still scanning uses lightweight probe only without re-injecting.
+  clock += 5000;
+  const second = await mount('9222');
+  assert.deepEqual(second, [{ mounted: true, visible: true, upToDate: true }]);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].fn, 'probeSidebar');
+
+  // Even if the slow cold scan finishes after > 30s, waitReady resolves and pushes the report without re-scanning.
+  clock += 55000;
+  resolveBuild();
+  await ready;
+  assert.equal(mount.waitReady(), null);
+
+  const third = await mount('9222');
+  assert.deepEqual(third, [{ mounted: true, visible: true }]);
+  assert.equal(buildCount, 1);
+  assert.deepEqual(calls.at(-1), { fn: 'installSidebar', pendingReport: false, tag: 1 });
+
+  // Next poll sees the real report is up to date and uses lightweight probe.
+  clock += 5000;
+  const fourth = await mount('9222');
+  assert.deepEqual(fourth, [{ mounted: true, visible: true, upToDate: true }]);
+  assert.equal(calls.at(-1).fn, 'probeSidebar');
+  mount.close();
+});
+
+test('probeSidebar treats pending page state as stale once the real report is ready', () => {
+  const key = Symbol.for('codex-powertools.sidebar');
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    [key]: {
+      instance: 'inst-1',
+      pendingReport: true,
+      generatedAt: '2026-12-26T00:00:00.000Z',
+      currentGeneratedAt: '2026-12-26T00:00:00.000Z',
+      visible: () => true
+    }
+  };
+  try {
+    const whilePending = probeSidebar({
+      instance: 'inst-1',
+      pendingReport: true,
+      generatedAt: '2026-12-26T00:00:00.000Z',
+      currentGeneratedAt: '2026-12-26T00:00:00.000Z'
+    });
+    assert.equal(whilePending.upToDate, true);
+
+    const onceReady = probeSidebar({
+      instance: 'inst-1',
+      generatedAt: '2026-12-26T00:00:00.000Z',
+      currentGeneratedAt: '2026-12-26T00:00:00.000Z'
+    });
+    assert.equal(onceReady.upToDate, false);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
+test('closing mounter aborts in-flight scan signal without polluting file cache', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'codex-abort-scan-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const sessions = path.join(home, 'sessions');
+  await mkdir(sessions, { recursive: true });
+  const id = '11111111-1111-4111-8111-111111111111';
+  await writeFile(path.join(sessions, `rollout-2026-12-26-${id}.jsonl`), JSON.stringify({
+    timestamp: '2026-12-26T00:00:00Z',
+    type: 'session_meta',
+    payload: { id, cwd: '/tmp/demo' }
+  }) + '\n');
+
+  const controller = new AbortController();
+  controller.abort();
+  const cache = new Map();
+  await assert.rejects(scan({ home, cache, signal: controller.signal }));
+  assert.equal(cache.size, 0);
+
+  let seenSignal;
+  const mount = await createSidebarMounter({
+    watch: true,
+    reportGraceMs: 0,
+    home,
+    localHomes: async dir => [dir],
+    readCodexLocale: async () => 'zh-CN',
+    createListener: () => {
+      const fn = () => {};
+      fn.close = () => {};
+      return fn;
+    },
+    buildReport: ({ signal }) => {
+      seenSignal = signal;
+      return new Promise(() => {});
+    },
+    runOnPages: async () => [{ mounted: true, visible: true }]
+  });
+  mount.warmup();
+  const ready = mount.waitReady();
+  await mount('9222');
+  assert.equal(seenSignal?.aborted, false);
+  mount.close();
+  assert.equal(seenSignal?.aborted, true);
+  await ready;
 });

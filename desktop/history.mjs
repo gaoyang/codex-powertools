@@ -43,25 +43,35 @@ async function* files(dir, issues) {
   }
 }
 
-export async function lines(file, visit, issues, optional = false) {
+export async function lines(file, visit, issues, optional = false, signal) {
+  if (signal?.aborted) return;
   const source = createReadStream(file);
   const decoder = file.endsWith('.jsonl.zst') ? zlib.createZstdDecompress() : null;
   const stream = decoder ?? source;
   const reader = createInterface({ input: stream, crlfDelay: Infinity });
   const decompression = decoder ? pipeline(source, decoder).catch(err => err) : null;
+  const abort = () => {
+    reader.close();
+    decoder?.destroy();
+    source.destroy();
+  };
+  signal?.addEventListener('abort', abort, { once: true });
   try {
     for await (const line of reader) {
+      if (signal?.aborted) return;
       if (!line.trim()) continue;
       let row;
       try { row = JSON.parse(line); }
       catch { issues.invalidLines++; continue; }
       if (row && typeof row === 'object') visit(row);
     }
+    if (signal?.aborted) return;
     const error = await decompression;
-    if (error) throw error;
+    if (error && !signal?.aborted) throw error;
   } catch (err) {
-    if (!optional || err.code !== 'ENOENT') issues.unreadable++;
+    if (!signal?.aborted && (!optional || err.code !== 'ENOENT')) issues.unreadable++;
   } finally {
+    signal?.removeEventListener('abort', abort);
     reader.close();
     decoder?.destroy();
     source.destroy();
@@ -83,7 +93,7 @@ function messageText(row) {
   return '';
 }
 
-async function readUsageFile(file, fileId, needle, now) {
+async function readUsageFile(file, fileId, needle, now, signal) {
   const s = { model:'', project:'', updatedAt:null, lastContext:null };
   const issues = { invalidLines:0, unreadable:0 };
   let meta = false, fork = false, match = false, modern = false, legacyForkSkipped = false;
@@ -176,18 +186,23 @@ async function readUsageFile(file, fileId, needle, now) {
       previous[k] = Math.max(previous[k], cumulative[k]);
     }
     if (delta.total_tokens > 0) addRecord({ time, u: delta, turnId: p.turn_id ?? activeTurnId, model: s.model, legacy: true });
-  }, issues);
+  }, issues, false, signal);
   return { session:s, turns, records, samples, meta, match, legacyForkSkipped, issues };
 }
 
-export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, onTurns, onSession, cache } = {}) {
+export async function scan({ home = defaultHome(), homes = [home], query = '', days = 0, now = new Date(), onUsage, onQuota, onTurns, onSession, cache, signal } = {}) {
+  const aborted = () => {
+    if (signal?.aborted) throw signal.reason ?? Error('扫描已取消');
+  };
+  aborted();
   const issues = { invalidLines: 0, unreadable: 0, unsupported: 0, legacyForks: 0 };
   const titles = new Map();
   const sources = [...new Set(homes.map(dir => path.resolve(dir)))];
   for (const source of sources.toReversed()) {
+    aborted();
     await lines(path.join(source, 'session_index.jsonl'), e => {
       if (uuid.test(e.id) && typeof e.thread_name === 'string') titles.set(e.id, e.thread_name);
-    }, issues, true);
+    }, issues, true, signal);
   }
   const sessions = new Map();
   const daily = new Map();
@@ -202,6 +217,7 @@ export async function scan({ home = defaultHome(), homes = [home], query = '', d
   for (const { source, folder } of sources.flatMap(source =>
     ['sessions', 'archived_sessions'].map(folder => ({ source, folder })))) {
     for await (const file of files(path.join(source, folder), issues)) {
+      aborted();
       const fileId = path.basename(file).replace(/\.jsonl(?:\.zst)?$/, '').slice(-36);
       if (!uuid.test(fileId)) { issues.unsupported++; continue; }
       if (sessions.has(fileId)) continue;
@@ -217,8 +233,9 @@ export async function scan({ home = defaultHome(), homes = [home], query = '', d
         } catch { issues.unreadable++; continue; }
       }
       if (!parsed) {
-        parsed = await readUsageFile(file,fileId,needle,now);
-        if (signature && !parsed.issues.unreadable) cache.set(file,{ signature, parsed });
+        parsed = await readUsageFile(file, fileId, needle, now, signal);
+        aborted();
+        if (signature && !parsed.issues.unreadable) cache.set(file, { signature, parsed });
       }
       const { meta, match, records, legacyForkSkipped } = parsed;
       issues.invalidLines += parsed.issues.invalidLines;

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { defaultHome } from './history.mjs';
-import { buildReport } from './report.mjs';
+import { buildReport, emptyReport } from './report.mjs';
 import { readBuildInfo } from './release-format.mjs';
 import { antigravityReference, hasAntigravityClient, readAntigravity } from './antigravity.mjs';
 import { createAntigravityBridge } from './antigravity-cdp.mjs';
@@ -45,8 +45,11 @@ export function probeSidebar(expected) {
   if (!existing || existing.instance !== expected.instance) {
     return { mounted: false, visible: false, upToDate: false };
   }
-  const upToDate = existing.generatedAt === expected.generatedAt
-    && existing.currentGeneratedAt === expected.currentGeneratedAt;
+  const upToDate = Boolean(expected.pendingReport) || (
+    !existing.pendingReport
+    && existing.generatedAt === expected.generatedAt
+    && existing.currentGeneratedAt === expected.currentGeneratedAt
+  );
   existing.syncLocale?.(expected.codexLocale);
   existing.syncCodexMentions?.(expected.codexMentions);
   const action = existing.syncUpdates?.(expected.updates);
@@ -63,14 +66,7 @@ export async function createSidebarMounter(values = {}) {
   ]);
   const instance = randomUUID();
   const helpers = [installRecords, installAppearance, mountComposerBeam, createBeamProgram, customPeriod, presetDateRange, installI18n, installLiveQuota, mountComposerParticles, mountComposerBuddy, installUpdateControls, installUpdateToast, installQuotaRing, installAgyMentions, installTurnPanel, mountEntry];
-  const listen = values.watch ? createPageListener(function exchange(reply) {
-    return window[Symbol.for('codex-powertools.sidebar')]?.agy?.exchange(reply);
-  }, async ({ token, id, codexMentions }) => {
-    if (typeof codexMentions === 'boolean') {
-      return { token, codexMentions: await values.antigravity?.setEnabled(codexMentions) };
-    }
-    return { token, ...await (id === null ? readAntigravity() : antigravityReference(id, currentHome)) };
-  }) : undefined;
+  const createListener = values.createListener ?? createPageListener;
   const runPages = values.runOnPages ?? runOnCodexPages;
   const build = values.buildReport ?? buildReport;
   const resolveHomes = values.localHomes ?? localHomes;
@@ -90,40 +86,107 @@ export async function createSidebarMounter(values = {}) {
   const currentHome = values['preview-home'] ?? home;
   const cycles = values.watch && !values.offline ? createCycleRunner(currentHome, values.app) : null;
   const tickCycles = results => cycles?.tick(results.map(r => r.cycle));
+  const nonBlocking = Boolean(values.watch);
+  const reportGraceMs = values.reportGraceMs ?? 50;
   let report, currentReport;
+  let lastBuiltAt = 0;
+  let pendingReport = null;
   let refreshPromise;
+  let readyPromise = null;
+  let readyResolve = null;
   let lastMountedKey = '';
-  async function ensureReports(force = false) {
-    if (!force && report && nowFn().getTime() - Date.parse(report.generatedAt) < 30000) return;
+  const closeController = new AbortController();
+  const reportKey = () => report ? `${report.generatedAt}|${currentReport.generatedAt}` : 'pending';
+  function finishReady() {
+    const resolve = readyResolve;
+    readyResolve = null;
+    readyPromise = null;
+    resolve?.();
+  }
+  function startReports(force = false) {
+    const nowMs = nowFn().getTime();
+    if (!force && report && (nowMs - Date.parse(report.generatedAt) < 30000 || nowMs - lastBuiltAt < 30000)) {
+      return Promise.resolve();
+    }
     if (!refreshPromise) {
+      if (!report && !readyPromise) {
+        readyPromise = new Promise(resolve => { readyResolve = resolve; });
+      }
       refreshPromise = (async () => {
         const homes = await resolveHomes(currentHome, home);
         const uniqueHomes = [...new Set(homes.map(dir => path.resolve(dir)))];
         const resolvedCurrent = path.resolve(currentHome);
         const now = nowFn();
+        const signal = closeController.signal;
         if (uniqueHomes.length === 1 && uniqueHomes[0] === resolvedCurrent) {
-          report = await build({ homes: uniqueHomes, cache, now });
+          report = await build({ homes: uniqueHomes, cache, now, signal });
           currentReport = report;
           currentCache?.clear();
         } else {
           [report, currentReport] = await Promise.all([
-            build({ homes: uniqueHomes, cache, now }),
-            build({ home:currentHome, cache:currentCache, now })
+            build({ homes: uniqueHomes, cache, now, signal }),
+            build({ home: currentHome, cache: currentCache, now, signal })
           ]);
+        }
+        if (report) {
+          lastBuiltAt = nowFn().getTime();
+          pendingReport = null;
+          finishReady();
         }
       })().finally(() => { refreshPromise = undefined; });
     }
-    await refreshPromise;
+    return refreshPromise;
   }
+  async function ensureReports(force = false) {
+    await startReports(force);
+  }
+  const listen = values.watch ? createListener(function exchange(reply, expected) {
+    const existing = window[Symbol.for('codex-powertools.sidebar')];
+    if (existing?.instance === expected) return existing.exchange?.(reply);
+  }, async request => {
+    if (request.timingRefresh) {
+      try {
+        await ensureReports(true);
+        lastMountedKey = reportKey();
+        return { timingRefresh: true, report, ...(currentReport !== report ? { currentReport } : {}) };
+      } catch {
+        return { timingRefresh: true, error: true };
+      }
+    }
+    const { token, id, codexMentions } = request;
+    if (typeof codexMentions === 'boolean') {
+      return { token, codexMentions: await values.antigravity?.setEnabled(codexMentions) };
+    }
+    return { token, ...await (id === null ? readAntigravity() : antigravityReference(id, currentHome)) };
+  }, undefined, instance) : undefined;
   async function mountOnce(port = values.port) {
-    await ensureReports();
+    if (!nonBlocking || report) {
+      await ensureReports();
+    } else {
+      const scanPromise = startReports();
+      scanPromise.catch(() => {});
+      if (lastMountedKey !== 'pending' && reportGraceMs > 0) {
+        const grace = new AbortController();
+        try {
+          await Promise.race([
+            scanPromise.catch(() => {}),
+            delay(reportGraceMs, undefined, { signal: grace.signal }).catch(() => {})
+          ]);
+        } finally {
+          grace.abort();
+        }
+      }
+    }
+    const isPending = !report;
+    const activeReport = isPending ? (pendingReport ??= emptyReport(nowFn())) : report;
+    const activeCurrent = isPending ? activeReport : currentReport;
     const codexLocale = await detectLocale();
-    const reportKey = () => `${report.generatedAt}|${currentReport.generatedAt}`;
     if (lastMountedKey === reportKey()) {
       const probe = await runPages(port, probeSidebar, {
         instance,
-        generatedAt: report.generatedAt,
-        currentGeneratedAt: currentReport.generatedAt,
+        ...(isPending ? { pendingReport: true } : {}),
+        generatedAt: activeReport.generatedAt,
+        currentGeneratedAt: activeCurrent.generatedAt,
         codexMentions: values.antigravity?.snapshot(),
         cycleResult: cycles?.result,
         updates: values.updates?.snapshot(),
@@ -132,18 +195,22 @@ export async function createSidebarMounter(values = {}) {
       for (const result of probe) {
         if (result.action) void values.updates?.action(result.action.command, result.action.target);
       }
-      if (probe.some(r => r.refreshTiming)) await ensureReports(true);
+      if (!isPending && probe.some(r => r.refreshTiming)) await ensureReports(true);
       else if (probe.length && probe.every(r => r.upToDate)) { tickCycles(probe); return probe; }
     }
+    const finalPending = !report;
+    const payloadReport = finalPending ? activeReport : report;
+    const payloadCurrent = finalPending ? activeCurrent : currentReport;
     const payload = {
       instance,
+      ...(finalPending ? { pendingReport: true } : {}),
       template,
       beamCss,
       powerSliderCss,
       messages: MESSAGES,
       codexLocale,
-      report,
-      ...(currentReport !== report ? { currentReport } : {}),
+      report: payloadReport,
+      ...(payloadCurrent !== payloadReport ? { currentReport: payloadCurrent } : {}),
       updates: values.updates?.snapshot(),
       build: buildInfo,
       agyAvailable: Boolean(listen),
@@ -158,11 +225,16 @@ export async function createSidebarMounter(values = {}) {
       if (result.action) void values.updates?.action(result.action.command, result.action.target);
     }
     tickCycles(results);
-    lastMountedKey = reportKey();
+    lastMountedKey = finalPending ? 'pending' : `${payloadReport.generatedAt}|${payloadCurrent.generatedAt}`;
     return results;
   }
-  mountOnce.warmup = () => ensureReports().catch(() => {});
-  mountOnce.close = () => listen?.close();
+  mountOnce.warmup = () => startReports().catch(() => {});
+  mountOnce.waitReady = () => readyPromise;
+  mountOnce.close = () => {
+    closeController.abort();
+    listen?.close();
+    finishReady();
+  };
   return mountOnce;
 }
 
@@ -173,6 +245,7 @@ export async function mountSidebar(values) {
   }
   const antigravity = values.watch && !values['preview-home'] ? createAntigravityBridge(values.home) : null;
   const mountOnce = await createSidebarMounter({ ...values, antigravity, cache: Boolean(values.watch) });
+  if (values.watch) mountOnce.warmup();
   let status = '';
   try {
     do {
@@ -189,7 +262,22 @@ export async function mountSidebar(values) {
         if (status !== err.message) console.error(err.message + ' · 等待重新连接');
         status = err.message;
       }
-      if (values.watch) await delay(interval);
+      if (values.watch) {
+        const ready = mountOnce.waitReady?.();
+        if (ready) {
+          const wait = new AbortController();
+          try {
+            await Promise.race([
+              delay(interval, undefined, { signal: wait.signal }).catch(() => {}),
+              ready
+            ]);
+          } finally {
+            wait.abort();
+          }
+        } else {
+          await delay(interval);
+        }
+      }
     } while (values.watch);
   } finally {
     antigravity?.close();

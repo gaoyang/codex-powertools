@@ -6,12 +6,17 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     previous?.dispose();
     return { removed: Boolean(previous) };
   }
-  let report = payload.report;
-  let currentReport = payload.currentReport ?? report;
+  const previousReports = payload.pendingReport ? previous?.reports?.() : null;
+  const reuseReport = previousReports?.report ? { ...payload.report, ...previousReports.report } : null;
+  const reuseCurrent = previousReports?.currentReport
+    ? { ...(payload.currentReport ?? payload.report), ...previousReports.currentReport }
+    : reuseReport;
+  let report = reuseReport ?? payload.report;
+  let currentReport = reuseCurrent ?? payload.currentReport ?? report;
   if (previous?.instance === payload.instance) {
     previous.syncLocale?.(payload.codexLocale);
     previous.syncCodexMentions?.(payload.codexMentions);
-    previous.update(report, currentReport);
+    if (!payload.pendingReport) previous.update(report, currentReport);
     const action = previous.syncUpdates?.(payload.updates);
     return { mounted: true, visible: previous.visible(), cycle: previous.syncCycle(payload.cycleResult), action };
   }
@@ -759,8 +764,58 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   $('.search').prepend(glyph('M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'));
   const records = installRecords(view, mergedReport(), i18n);
   const agy = payload.agyAvailable && typeof installAgyMentions === 'function' ? installAgyMentions(i18n) : null;
+  const timingBackoff = [300, 700, 1500, 3000];
+  let timingTimer = null, timingRetries = 0, timingDue = false;
+  let agyPending = null, agyListening = false, exchangeResolve = null, disposed = false;
+  function flushExchange() {
+    if (!exchangeResolve || disposed) return;
+    if (agyPending) {
+      const next = agyPending;
+      agyPending = null;
+      const resolve = exchangeResolve;
+      exchangeResolve = null;
+      resolve(next);
+      return;
+    }
+    if (timingDue) {
+      timingDue = false;
+      const resolve = exchangeResolve;
+      exchangeResolve = null;
+      resolve({ timingRefresh: true });
+    }
+  }
+  function pumpAgy(reply) {
+    if (!agy || disposed) return;
+    if (reply === null && (agyListening || agyPending)) return;
+    const result = agy.exchange(reply);
+    if (!result) return;
+    if (typeof result.then !== 'function') {
+      agyPending = result;
+      flushExchange();
+      return;
+    }
+    agyListening = true;
+    result.then(req => {
+      agyListening = false;
+      if (disposed || !req) return;
+      agyPending = req;
+      flushExchange();
+    });
+  }
+  function scheduleTimingPush(delayMs = 150, reset = true) {
+    if (disposed || !payload.agyAvailable) return;
+    if (reset) timingRetries = 0;
+    clearTimeout(timingTimer);
+    timingTimer = setTimeout(() => {
+      timingTimer = null;
+      if (disposed || !appearance.needsTimingRefresh()) return;
+      timingDue = true;
+      flushExchange();
+    }, delayMs);
+  }
   const appearance = installAppearance(view,payload.beamCss,mergedReport().quota,mountComposer,createProgram,state?.preview,payload.powerSliderCss,i18n,{ pixels: mountParticles, buddy: mountBuddy },menuRow,agy,payload.agyDetected,currentReport.latestTurns,
-    button => installTurnPanel(button, i18n, id => currentReport.turnStats?.[id], compact));
+    button => installTurnPanel(button, i18n, id => currentReport.turnStats?.[id], compact),
+    () => scheduleTimingPush(150, true));
   appearance.syncCodexMentions(payload.codexMentions);
   let tab = state?.tab ?? 'overview';
   let usage = state?.usage === 'total' ? 'total' : 'current';
@@ -929,25 +984,61 @@ export function installSidebar(payload, installRecords, installAppearance, mount
   window.addEventListener('popstate', close);
   window.addEventListener('resize', hideTip);
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-description','aria-describedby','aria-controls','data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','aria-hidden','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-action-sidebar-project-label','data-app-action-sidebar-project-id','data-app-action-sidebar-project-list-id','data-app-action-sidebar-thread-title','data-app-action-sidebar-thread-id','data-app-action-sidebar-thread-host-id','data-app-action-sidebar-thread-row','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','data-model-picker-power-slider','data-fast-mode','contenteditable','class'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-description','aria-describedby','aria-controls','data-app-navigation-rail','aria-haspopup','data-sidebar-destination','aria-label','aria-hidden','hidden','inert','title','role','data-app-action-sidebar-thread-active','data-app-action-sidebar-project-label','data-app-action-sidebar-project-id','data-app-action-sidebar-project-list-id','data-app-action-sidebar-thread-title','data-app-action-sidebar-thread-id','data-app-action-sidebar-thread-host-id','data-app-action-sidebar-thread-row','data-sidebar-archive-thread-id','data-app-shell-active-page','data-chatgpt-composer','data-codex-composer-root','data-codex-composer','data-composer-placement','data-composer-surface-variant','data-composer-markdown','data-model-picker-power-slider','data-fast-mode','contenteditable','class'] });
   observer.observe(document.documentElement,{ attributes:true, attributeFilter:['class','style','data-theme','lang'] });
   mount();
   const ringTimer = setInterval(syncRing, 15000);
+  let pendingReport = Boolean(payload.pendingReport);
   const api = {
     agy,
+    exchange(reply) {
+      if (disposed) return null;
+      if (reply?.timingRefresh) {
+        if (reply.report) api.update(reply.report, reply.currentReport ?? reply.report);
+        if (appearance.needsTimingRefresh() && !timingTimer && !timingDue && timingRetries < timingBackoff.length) {
+          scheduleTimingPush(timingBackoff[timingRetries++], false);
+        }
+        pumpAgy(null);
+      } else {
+        pumpAgy(reply);
+      }
+      if (agyPending) {
+        const next = agyPending;
+        agyPending = null;
+        return next;
+      }
+      if (timingDue) {
+        timingDue = false;
+        return { timingRefresh: true };
+      }
+      return new Promise(resolve => {
+        exchangeResolve?.(null);
+        exchangeResolve = resolve;
+      });
+    },
     needsTimingRefresh: appearance.needsTimingRefresh,
     syncCycle, syncUpdates, syncCodexMentions: appearance.syncCodexMentions,
     syncLocale: next => i18n.setHostLocale(next),
     instance: payload.instance,
+    pendingReport,
     generatedAt: report.generatedAt,
     currentGeneratedAt: currentReport.generatedAt,
+    reports: () => ({ report, currentReport }),
     visible: () => entry.getBoundingClientRect().width > 0,
     update(next, nextCurrent) {
-      if (report.generatedAt === next.generatedAt && currentReport.generatedAt === nextCurrent.generatedAt) return;
+      if (!pendingReport && report.generatedAt === next.generatedAt && currentReport.generatedAt === nextCurrent.generatedAt) return;
       const previousLimit = latestDate();
+      pendingReport = false;
+      api.pendingReport = false;
       report = next;
       currentReport = nextCurrent;
       appearance.setTurns(currentReport.latestTurns);
+      if (!appearance.needsTimingRefresh()) {
+        clearTimeout(timingTimer);
+        timingTimer = null;
+        timingDue = false;
+        timingRetries = 0;
+      }
       api.generatedAt = report.generatedAt;
       api.currentGeneratedAt = currentReport.generatedAt;
       if (datePicker.matches(':popover-open') && latestDate() !== previousLimit) {
@@ -964,6 +1055,14 @@ export function installSidebar(payload, installRecords, installAppearance, mount
     state: () => ({ tab, usage, period:$('#period').value, customRange,
       scrollTop: host.scrollTop, preview: appearance.previewState(), versionMode }),
     dispose() {
+      disposed = true;
+      clearTimeout(timingTimer);
+      timingTimer = null;
+      if (exchangeResolve) {
+        const resolve = exchangeResolve;
+        exchangeResolve = null;
+        resolve(null);
+      }
       api.agy?.dispose();
       observer.disconnect();
       navObserver.disconnect();

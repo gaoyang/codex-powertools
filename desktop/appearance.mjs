@@ -1,5 +1,5 @@
 // Runs in the Codex renderer. Decorates the native controls in place.
-export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false, latestTurns = {}, mountTurnPanel) {
+export function installAppearance(view, css, limit, mountComposer, createProgram, preview, powerSliderCss, i18n, composerEffects = {}, menuRow, agy, agyDetected = false, latestTurns = {}, mountTurnPanel, onTimingRefresh) {
   const tr = (k, fallback, params) => (i18n ? i18n.t(k, params) : fallback);
   const key = 'codex-powertools.appearance.v1';
   const effects = new Map(Object.entries(composerEffects).filter(([, mount]) => typeof mount === 'function'));
@@ -733,87 +733,82 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   `;
   const panel = mountTurnPanel?.(rate);
   let timingId;
-  let timer, live, refreshTiming = false;
+  let timer, pendingTimer, live;
   const pending = new Map();
+  const PENDING_TTL = 30000;
+  const USAGE_TTL = 15000;
+  function notifyTimingRefresh() {
+    if (settings.turnTiming) onTimingRefresh?.();
+  }
+  function snapshotSpeed(id) {
+    const turn = latestTurns[id];
+    if (turn?.speed != null) return turn.speed;
+    return panel?.stats(id)?.recent?.at(-1)?.speed;
+  }
+  function isPendingSatisfied(id, fallback) {
+    const turn = latestTurns[id];
+    return Boolean(turn?.completed && turn.completed >= fallback.observed &&
+      (turn.duration != null || turn.speed != null));
+  }
+  function schedulePendingExpiry(now = Date.now()) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+    let nextDelay = Infinity;
+    for (const fallback of pending.values()) {
+      const remaining = fallback.ended + PENDING_TTL - now;
+      if (remaining < nextDelay) nextDelay = remaining;
+    }
+    if (!Number.isFinite(nextDelay)) return;
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null;
+      const before = pending.size;
+      prunePending();
+      if (pending.size !== before) sync();
+    }, Math.max(0, nextDelay));
+  }
+  function prunePending(now = Date.now()) {
+    for (const [id, fallback] of pending) {
+      if (isPendingSatisfied(id, fallback) || now - fallback.ended >= PENDING_TTL) {
+        pending.delete(id);
+      }
+    }
+    schedulePendingExpiry(now);
+  }
   function removeTiming() {
     panel?.close();
     timing.parentNode?.removeAttribute('data-cpt-timing-anchor');
     timing.remove();
   }
-  function estimateTokens(text) {
-    const wide = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0;
-    return wide + (text.length - wide) / 4;
-  }
-  // Progress messages can stream while the final answer is still absent.
-  // Keep only counts for the current thread, never message content.
+  // Each model response (before a tool call or at turn completion) emits
+  // thread/tokenUsage/updated. Trigger a snapshot refresh instead of guessing rates.
   function onTimingMessage(event) {
-    if (!live || event.source !== window || event.origin !== window.location.origin) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
-    if (data?.type !== 'mcp-notification' || data.params?.threadId !== live.id) return;
-    const { method, params } = data;
-    if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') {
-      if (typeof params.delta === 'string' && params.delta) {
-        live.streamStart ??= Date.now();
-        live.streamTokens += estimateTokens(params.delta);
-      }
-    } else if (method === 'item/completed' && ['commandExecution','mcpToolCall','dynamicToolCall','fileChange','webSearch'].includes(params.item?.type)) {
-      live.toolEnded = Date.now();
-    } else if (method === 'thread/tokenUsage/updated') {
-      const usage = params.tokenUsage;
-      const total = usage?.total?.outputTokens;
-      const last = usage?.last?.outputTokens;
-      if (!Number.isSafeInteger(total) || !Number.isSafeInteger(last) || last <= 0 || total < last) return;
-      if (live.total != null && total <= live.total) return;
-      const now = Date.now();
-      const whole = now - Math.max(live.usageAt ?? live.start, live.toolEnded ?? 0);
-      const stream = now - live.streamStart;
-      const buffered = stream < 1500 && stream < whole * 0.06 && last >= 500;
-      const elapsed = stream >= 500 && stream <= whole && last >= 20 && !buffered ? stream : whole;
-      live.total = total;
-      live.usageAt = now;
-      live.streamStart = undefined;
-      live.streamTokens = 0;
-      live.samples.length = 0;
-      live.sampled = now;
-      if (elapsed >= 250) {
-        live.speed = last * 1000 / elapsed;
-        drawTiming(live, true);
-      }
-      live.usageChanged = true;
+    if (data?.type !== 'mcp-notification' || data.method !== 'thread/tokenUsage/updated') return;
+    const params = data.params;
+    const threadId = params?.threadId;
+    if (!threadId) return;
+    const active = live && threadId === live.id ? live : null;
+    const fallback = !active ? pending.get(threadId) : null;
+    if (!active && !fallback) return;
+    const usage = params.tokenUsage;
+    const total = usage?.total?.outputTokens;
+    const last = usage?.last?.outputTokens;
+    if (!Number.isSafeInteger(total) || !Number.isSafeInteger(last) || last <= 0 || total < last) return;
+    const target = active ?? fallback;
+    if (target.total != null && total <= target.total) return;
+    target.total = total;
+    if (active) {
+      const current = panel?.stats(live.id)?.requests;
+      live.usagePending = {
+        since: Date.now(),
+        minRequests: typeof current === 'number' ? current + 1 : null
+      };
+      drawTiming({ speed: snapshotSpeed(live.id) });
     }
+    notifyTimingRefresh();
   }
-  // Fallback for clients that only expose the rendered response.
-  function replySize() {
-    const replies = document.querySelectorAll('[data-turn-response="answer"],[data-local-conversation-final-assistant],[data-message-author-role="assistant"]');
-    for (let i = replies.length - 1; i >= 0; --i) {
-      const node = replies[i];
-      if (!node.checkVisibility() || node.closest('[inert]')) continue;
-      return { key:node.getAttribute('data-transcript-key') || node.getAttribute('data-message-id') || node, size:estimateTokens(node.textContent) };
-    }
-    return { key:null, size:0 };
-  }
-  function sampleReply(now) {
-    // Once streaming begins, ignore delayed DOM updates for the same text.
-    let delta = live.streamTokens;
-    if (delta > 0) {
-      live.reply = null;
-      live.streamTokens = 0;
-    } else if (live.reply) {
-      const next = replySize();
-      delta = next.size - (next.key === live.reply.key ? live.reply.size : 0);
-      live.reply = next;
-    }
-    const elapsed = now - live.sampled;
-    if (delta > 0 && elapsed > 0) {
-      live.samples.push({ tokens:delta, ms:Math.max(250, elapsed) });
-      if (live.samples.length > 3) live.samples.shift();
-      const tokens = live.samples.reduce((sum, s) => sum + s.tokens, 0);
-      const ms = live.samples.reduce((sum, s) => sum + s.ms, 0);
-      live.speed = tokens * 1000 / ms;
-    } else if (elapsed >= 900) live.samples.length = 0;
-    live.sampled = now;
-  }
-  function drawTiming(values, estimated) {
+  function drawTiming(values) {
     const speed = values.speed;
     const hasRate = speed >= 0.05;
     const label = hasRate ? '≈' + speed.toFixed(1) + ' tok/s' : '';
@@ -829,7 +824,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     } else if (values.duration >= 5) {
       timeLabel = tr('turn.total', '总') + ' ' + (values.duration / 1000).toFixed(2) + ' s';
     }
-    const showButton = hasRate || Boolean(live);
+    const showButton = hasRate || Boolean(live) || Boolean(timeLabel);
     if (rate.hidden !== !showButton) {
       rate.hidden = rate.disabled = !showButton;
       if (!showButton) panel?.close();
@@ -838,27 +833,48 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (elapsed.textContent !== text) elapsed.textContent = text;
     const hidden = !showButton && !text;
     if (timing.hidden !== hidden) timing.hidden = hidden;
-    const metric = estimated ? tr('turn.liveSpeed', '估算速度') : tr('turn.last', '最近请求速度');
-    const description = tr('turn.stats', '会话统计') + (label ? ' · ' + metric + ' ' + label : '');
+    const syncing = awaitingReport();
+    const description = tr('turn.stats', '会话统计') + (label ? ' · ' + tr('turn.last', '最近请求速度') + ' ' + label : '');
     if (rate.getAttribute('aria-label') !== description) rate.setAttribute('aria-label', description);
-    const hint = hasRate ? tr('turn.estimate', '估算速度') : description;
+    const hint = hasRate ? tr('turn.estimate', '每次回复或调用工具前自动更新为最近有效请求的速度。点击查看会话统计。')
+      : syncing ? tr('turn.syncing', '正在同步统计…') : description;
     if (rate.title !== hint) rate.title = hint;
-    panel?.update(timingId, speed, Boolean(live));
+    panel?.update(timingId, speed, Boolean(live), syncing);
   }
   function tick() {
-    sampleReply(Date.now());
-    drawTiming(live, true);
+    drawTiming({ speed: snapshotSpeed(live.id) });
   }
-  function syncTiming(root, id, working) {
+  function syncTiming(root, id, working, row = null, provisional = false) {
     const now = Date.now();
+    if (live && live.id !== id && working && root && live.provisional && live.row === row && id) {
+      live.id = id;
+      live.provisional = provisional;
+      timingId = id;
+    }
     if (live && (live.id !== id || !working || !root)) {
       clearInterval(timer);
       if (live.id === id && root && !working) {
-        sampleReply(now);
-        pending.set(id, { observed:live.observed, duration:Math.max(0, now - live.start), speed:live.speed });
-        refreshTiming = true;
+        pending.set(id, {
+          observed:live.observed, ended:now, duration:Math.max(0, now - live.start), total:live.total,
+          row:live.row, provisional:live.provisional
+        });
+        schedulePendingExpiry(now);
+        notifyTimingRefresh();
       }
       live = null;
+    }
+    if (!working && id && !pending.has(id) && row) {
+      for (const [oldId, entry] of pending) {
+        if (entry.provisional && entry.row === row) {
+          pending.delete(oldId);
+          if (!isPendingSatisfied(id, entry)) {
+            pending.set(id, { ...entry, provisional });
+            notifyTimingRefresh();
+          }
+          schedulePendingExpiry(now);
+          break;
+        }
+      }
     }
     if (!root || !id) return removeTiming();
     if (timingId !== id) panel?.close();
@@ -866,31 +882,25 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const turn = latestTurns[id];
     if (working) {
       if (!live) {
-        pending.delete(id);
-        live = { id, speed:turn?.speed, observed:now, start:now, sampled:now, reply:replySize(), samples:[], streamTokens:0 };
+        if (pending.delete(id)) schedulePendingExpiry(now);
+        live = { id, observed:now, start:now, row, provisional };
         timer = setInterval(tick, 1000);
       }
-      if (turn?.started && !turn.completed) {
-        live.start = turn.started;
-        if (turn.speed != null && turn.speed !== live.logSpeed) {
-          live.logSpeed = turn.speed;
-          if (!live.usageAt && !live.samples.length) live.speed = turn.speed;
-        }
-      }
-      drawTiming(live, true);
+      if (turn?.started && !turn.completed) live.start = turn.started;
+      drawTiming({ speed: snapshotSpeed(id) });
     } else {
       // The stop button disappears before task_complete reaches the report.
       const fallback = pending.get(id);
       if (turn?.completed && turn.completed >= (fallback?.observed ?? 0) &&
           (turn.duration != null || turn.speed != null)) {
-        pending.delete(id);
-        drawTiming(turn, false);
-      } else if (fallback) drawTiming(fallback, true);
+        if (pending.delete(id)) schedulePendingExpiry(now);
+        drawTiming(turn);
+      } else if (fallback) drawTiming({ duration:fallback.duration, speed:snapshotSpeed(id) });
       else {
         const stats = panel?.stats(id);
-        const last = stats?.recent.at(-1);
-        if (last) drawTiming({ speed:last.speed, ...stats.lastTurn }, false);
-        else if (stats?.lastTurn) drawTiming(stats.lastTurn, false);
+        const last = stats?.recent?.at(-1);
+        if (last) drawTiming({ speed:last.speed, ...stats.lastTurn });
+        else if (stats?.lastTurn) drawTiming(stats.lastTurn);
         else return removeTiming();
       }
     }
@@ -915,8 +925,11 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     if (menuRow) syncThreads(rows, states);
     const active = running.some(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
     const activeRow = rows.find(row => row.getAttribute('data-app-action-sidebar-thread-active') === 'true');
-    const rawId = activeRow?.getAttribute('data-app-action-sidebar-thread-id');
+    const archiveId = activeRow?.getAttribute('data-sidebar-archive-thread-id')?.trim();
+    const threadId = activeRow?.getAttribute('data-app-action-sidebar-thread-id')?.trim();
+    const rawId = archiveId || threadId;
     const activeId = rawId?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0] ?? rawId;
+    const activeProvisional = Boolean(!archiveId && threadId?.includes(':client-new-thread:'));
     let timingRoot, timingWorking;
     const effectButtons = new Map();
     const selectedEffect = settings.composerEffect;
@@ -952,7 +965,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
         effectButtons.set(frame,visibleMatch(root, send) ?? visibleMatch(root, primaryAction) ?? null);
       }
     }
-    syncTiming(timingRoot, activeId, timingWorking);
+    syncTiming(timingRoot, activeId, timingWorking, activeRow, activeProvisional);
     if (settings.sidebar) {
       for (const row of running) wanted.set(row,'sidebar');
       for (const item of shortcuts.values()) {
@@ -1240,6 +1253,8 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
   const storage = e => { if (e.key === key || e.key === null) { load(); paint(); } };
   function dispose() {
     clearInterval(timer);
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
     removeTiming();
     panel?.dispose();
     cancelSampleAnim();
@@ -1266,12 +1281,36 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     window.addEventListener('message', onTimingMessage);
     attached = true;
   }
+  // A scan can start before task_complete or token_usage_record is written.
+  // Retry until the snapshot catches up, bounded in case no completion arrives.
+  function hasLiveUsageRefresh(id = live?.id, now = Date.now()) {
+    return Boolean(live && live.id === id && live.usagePending && now - live.usagePending.since < USAGE_TTL);
+  }
+  function awaitingReport(id = timingId) {
+    const now = Date.now();
+    if (hasLiveUsageRefresh(id, now)) return true;
+    const fallback = pending.get(id);
+    return Boolean(fallback && now - fallback.ended < PENDING_TTL && !isPendingSatisfied(id, fallback));
+  }
+  function hasPendingRefresh(now = Date.now()) {
+    for (const [id, fallback] of pending) {
+      if (now - fallback.ended < PENDING_TTL && !isPendingSatisfied(id, fallback)) return true;
+    }
+    return false;
+  }
   return { attach, sync, syncCodexMentions,
-    needsTimingRefresh: () => settings.turnTiming && (refreshTiming || Boolean(live?.usageChanged)),
+    needsTimingRefresh: () => settings.turnTiming && (hasPendingRefresh() || hasLiveUsageRefresh()),
     setTurns(turns) {
       latestTurns = turns ?? {};
-      refreshTiming = false;
-      if (live) live.usageChanged = false;
+      prunePending();
+      if (live?.usagePending) {
+        const reqs = panel?.stats(live.id)?.requests;
+        if (live.usagePending.minRequests == null ||
+            (typeof reqs === 'number' && reqs >= live.usagePending.minRequests) ||
+            Date.now() - live.usagePending.since >= USAGE_TTL) {
+          live.usagePending = null;
+        }
+      }
     },
     repaint: paint, dispose, previewState: () => ({ ...force }), setQuota(next) { limit = next; sync(); } };
 }

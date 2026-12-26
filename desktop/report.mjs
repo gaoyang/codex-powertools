@@ -79,7 +79,23 @@ function summarizeRequests(samples, turns, usage, requests) {
   };
 }
 
-export async function buildReport({ home, homes, now = new Date(), cache } = {}) {
+export function emptyReport(now = new Date()) {
+  return {
+    quota: null,
+    limits: [],
+    generatedAt: now.toISOString(),
+    periods: activityReport(now).serialize(),
+    days: [],
+    activityEvents: [],
+    requests: [],
+    latestTurns: {},
+    turnStats: {},
+    threads: {},
+    partial: false
+  };
+}
+
+export async function buildReport({ home, homes, now = new Date(), cache, signal } = {}) {
   const usage = [];
   const daily = dailyActivity();
   const pathsSeen = new Set();
@@ -97,7 +113,7 @@ export async function buildReport({ home, homes, now = new Date(), cache } = {})
   recent.setHours(0, 0, 0, 0);
   recent.setDate(recent.getDate() - 30);
   const result = await scan({
-    home, homes, now, cache,
+    home, homes, now, cache, signal,
     onTurns(events, session) {
       turns.clear();
       samples.length = 0;

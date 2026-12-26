@@ -260,7 +260,25 @@ export async function runDaemon(options = {}) {
         setStatus(`守护轮询异常：${err.message}`);
         interval = 3000;
       }
-      if (running) await delay(interval, undefined, { signal: stopController.signal }).catch(() => {});
+      if (running) {
+        const ready = mountOnce.waitReady?.();
+        if (ready) {
+          const wait = new AbortController();
+          const onAbort = () => wait.abort();
+          stopController.signal.addEventListener('abort', onAbort, { once: true });
+          try {
+            await Promise.race([
+              delay(interval, undefined, { signal: wait.signal }).catch(() => {}),
+              ready
+            ]);
+          } finally {
+            wait.abort();
+            stopController.signal.removeEventListener('abort', onAbort);
+          }
+        } else {
+          await delay(interval, undefined, { signal: stopController.signal }).catch(() => {});
+        }
+      }
     }
   } finally {
     antigravity.close();

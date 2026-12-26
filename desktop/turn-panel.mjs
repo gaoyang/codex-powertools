@@ -142,7 +142,7 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     select(points.length - 1, false);
   }
 
-  let id, rate, working, lastStats, lastLocale, lastWorking;
+  let id, rate, working, syncing, lastStats, lastLocale, lastWorking;
   const isOpen = () => panel.matches(':popover-open');
   function position() {
     if (!isOpen()) return;
@@ -160,9 +160,9 @@ export function installTurnPanel(button, i18n, getStats, compact) {
     const stats = getStats(id);
     const header = $('header');
     header.textContent = t('stats');
-    if (working && rate >= 0.05) {
+    if (syncing) {
       const current = document.createElement('span');
-      current.textContent = t('live') + ' ' + speed(rate);
+      current.textContent = t('syncing');
       header.append(current);
     }
     const history = stats?.recent ?? [];
@@ -216,12 +216,13 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   }
   return {
     isOpen, stats: getStats,
-    update(threadId, value, active) {
-      const changed = id !== threadId || rate !== value || working !== active ||
+    update(threadId, value, active, waiting) {
+      const changed = id !== threadId || rate !== value || working !== active || syncing !== waiting ||
         lastStats !== getStats(threadId) || lastLocale !== i18n.locale;
       id = threadId;
       rate = value;
       working = active;
+      syncing = waiting;
       const title = t('stats');
       if (panel.getAttribute('aria-label') !== title) panel.setAttribute('aria-label', title);
       if (isOpen() && changed) render();

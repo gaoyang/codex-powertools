@@ -1498,25 +1498,28 @@ test('composer timer follows the active thread and replaces elapsed time with co
     reply.setAttribute('data-turn-response', 'answer');
     reply.textContent = '这是一次速度测试';
     doc.body.append(reply);
+    // Elapsed clock ticks without frontend token guessing before the first snapshot arrives.
     t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '≈8.0 tok/s · 66 s');
+    assert.equal(badgeText(), ' · 66 s');
     assert.equal(rate.hidden, false);
     assert.equal(rate.disabled, false);
-    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'critical');
+    assert.equal(rate.getAttribute('data-pt-level'), null);
     t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '≈8.0 tok/s · 67 s');
+    assert.equal(badgeText(), ' · 67 s');
     spinner.remove();
     app.sync();
     assert.equal(app.needsTimingRefresh(), true);
     assert.equal(badge.isConnected, true);
-    assert.equal(badgeText(), '≈8.0 tok/s · 总 67.00 s');
+    assert.equal(badgeText(), ' · 总 67.00 s');
     app.setTurns({ a:{ completed:Date.now()-90000, duration:500 } });
     app.sync();
-    assert.equal(badgeText(), '≈8.0 tok/s · 总 67.00 s');
+    assert.equal(app.needsTimingRefresh(), true);
+    assert.equal(badgeText(), ' · 总 67.00 s');
     app.setTurns({ a:{ completed:Date.now(), duration:66000, first:450, speed:23.46 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
     assert.equal(badgeText(), '≈23.5 tok/s · 总 66.00 s');
+    assert.equal(rate.getAttribute('data-pt-level'), 'low');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
@@ -1526,54 +1529,222 @@ test('composer timer follows the active thread and replaces elapsed time with co
     app.sync();
     assert.equal(badge.isConnected, true);
     assert.match(badgeText(), /23\.5 tok\/s/);
+    // Next turn holds the last snapshot speed steady alongside the running clock.
+    stats = { requests: 1, average: 23.5, recent: [{ speed: 23.46 }] };
     row.append(spinner);
     app.sync();
     assert.equal(badgeText(), '≈23.5 tok/s');
-    notify('item/agentMessage/delta', { threadId:'b', delta:'其他会话' });
-    notify('item/commandExecution/outputDelta', { delta:'工具日志' });
-    t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '≈23.5 tok/s · 1 s');
-    const tokenUsage = { total:{ outputTokens:1000 }, last:{ outputTokens:21 } };
-    notify('thread/tokenUsage/updated', { tokenUsage });
-    assert.equal(badgeText(), '≈21.0 tok/s · 1 s');
-    notify('item/agentMessage/delta', { delta:'开始' });
-    notify('item/agentMessage/delta', { delta:'检查' });
-    t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '≈4.0 tok/s · 2 s');
+    notify('item/agentMessage/delta', { delta:'开始检查并流式输出' });
     notify('item/plan/delta', { delta:'运行回归测试' });
-    t.mock.timers.tick(1000);
-    assert.equal(badgeText(), '≈5.0 tok/s · 3 s');
     reply.textContent += '延迟渲染的旧回复';
     t.mock.timers.tick(1000);
+    assert.equal(badgeText(), '≈23.5 tok/s · 1 s');
+    // Mid-turn response before a tool call emits tokenUsage and triggers a snapshot refresh.
+    const tokenUsage = { total:{ outputTokens:1000 }, last:{ outputTokens:21 } };
     notify('thread/tokenUsage/updated', { tokenUsage });
-    assert.equal(badgeText(), '≈5.0 tok/s · 4 s');
-    notify('thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:1090 }, last:{ outputTokens:90 } } });
-    assert.equal(badgeText(), '≈30.0 tok/s · 4 s');
-    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'low');
-    notify('item/agentMessage/delta', { delta:'测'.repeat(120) });
-    t.mock.timers.tick(1000);
-    assert.equal(badge.children[0].getAttribute('data-pt-level'), 'normal');
-    t.mock.timers.tick(9000);
-    notify('item/completed', { item:{ type:'commandExecution' } });
-    t.mock.timers.tick(2000);
-    notify('thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:1150 }, last:{ outputTokens:60 } } });
-    assert.equal(badgeText(), '≈30.0 tok/s · 16 s');
+    assert.equal(badgeText(), '≈23.5 tok/s · 1 s');
     assert.equal(app.needsTimingRefresh(), true);
-    stats = { average:65.3 };
-    app.setTurns({ a:{ started:Date.now()-16000, speed:30 } });
+    // Duplicate tokenUsage does not re-trigger; stale report keeps waiting until requests increments.
+    notify('thread/tokenUsage/updated', { tokenUsage });
+    app.setTurns({ a:{ started:Date.now()-1000, speed:23.46 } });
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    // Once the mid-turn snapshot arrives, speed updates immediately while the clock keeps running.
+    t.mock.timers.tick(15000);
+    stats = { requests: 2, average: 65.3, recent: [{ speed: 23.46 }, { speed: 62 }] };
+    app.setTurns({ a:{ started:Date.now()-16000, speed:62 } });
     app.sync();
     assert.equal(app.needsTimingRefresh(), false);
-    assert.equal(badgeText(), '≈30.0 tok/s · 16 s');
-    assert.equal(rate.getAttribute('data-pt-level'), 'low');
-    assert.equal(panelRate, 30);
+    assert.equal(badgeText(), '≈62.0 tok/s · 16 s');
+    assert.equal(rate.getAttribute('data-pt-level'), 'normal');
+    assert.equal(panelRate, 62);
+    // Final turn completion replaces running clock with completed turn duration and final snapshot speed.
     spinner.remove();
-    stats = { average:61.2 };
+    stats = { requests: 3, average: 61.2, recent: [{ speed: 23.46 }, { speed: 62 }, { speed: 27 }] };
     app.setTurns({ a:{ completed:Date.now(), duration:16000, speed:27 } });
     app.sync();
     assert.equal(badgeText(), '≈27.0 tok/s · 总 16.00 s');
+    assert.equal(rate.getAttribute('data-pt-level'), 'low');
     assert.equal(panelRate, 27);
+    // Several short replies can finish between two sidebar probes.
+    row.setAttribute('data-app-action-sidebar-thread-id', 'c');
+    for (let i = 0; i < 3; i++) {
+      row.append(spinner);
+      app.sync();
+      t.mock.timers.tick(1200);
+      spinner.remove();
+      app.sync();
+      assert.equal(rate.hidden, false);
+      assert.equal(rate.disabled, false);
+      assert.equal(rate.textContent, '');
+      assert.equal(app.needsTimingRefresh(), true);
+    }
+    app.setTurns({ c:{ completed:Date.now()-1500, duration:1200, speed:8 } });
+    app.sync();
+    assert.equal(badgeText(), '≈8.0 tok/s · 总 1.20 s');
+    assert.equal(app.needsTimingRefresh(), true);
+    app.setTurns({ c:{ completed:Date.now(), duration:1190, speed:9 } });
+    app.sync();
+    assert.equal(badgeText(), '≈9.0 tok/s · 总 1.19 s');
+    assert.equal(app.needsTimingRefresh(), false);
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
+  } finally { app.dispose(); }
+});
+
+test('composer timer nudges snapshot refresh on late token usage, refreshes background threads, and clears syncing after expiry', t => {
+  const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const events = new EventTarget();
+  window.location = { origin:'app://-' };
+  window.addEventListener = events.addEventListener.bind(events);
+  window.removeEventListener = events.removeEventListener.bind(events);
+  function notify(threadId, method, params) {
+    events.dispatchEvent(Object.assign(new Event('message'), {
+      source:window, origin:window.location.origin,
+      data:{ type:'mcp-notification', method, params:{ threadId, ...params } }
+    }));
+  }
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  row.setAttribute('data-app-action-sidebar-thread-id', 'short');
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  doc.body.append(row, root);
+  const updates = [];
+  let closed = 0;
+  const panel = {
+    stats: () => undefined,
+    update(id, speed, active, syncing) { updates.push({ id, speed, active, syncing }); },
+    close() { closed++; }, dispose() {}
+  };
+  let refreshSignals = 0;
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', null, {}, null, null, false, {}, () => panel, () => { refreshSignals++; });
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval','setTimeout'], now:Date.now() });
+    // Short reply finishes before tokenUsage arrives.
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(1200);
+    spinner.remove();
+    app.sync();
+    const [badge] = root.children;
+    const [rate] = badge.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
+    assert.equal(refreshSignals, 1);
+    assert.equal(rate.hidden, false);
+    assert.equal(rate.textContent, '');
+    assert.equal(rate.title, '正在同步统计…');
+    assert.equal(updates.at(-1).syncing, true);
+    // Late tokenUsage nudges a fresh snapshot pull without fabricating a frontend rate.
+    t.mock.timers.tick(200);
+    notify('short', 'thread/tokenUsage/updated', { tokenUsage:{ total:{ outputTokens:12 }, last:{ outputTokens:12 } } });
+    assert.equal(refreshSignals, 2);
+    assert.equal(badgeText(), ' · 总 1.20 s');
+    // Switching away keeps the finished background thread pending until setTurns satisfies it.
+    row.setAttribute('data-app-action-sidebar-thread-id', 'other');
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    app.setTurns({ short:{ completed:Date.now(), duration:1200, speed:10.5 } });
+    assert.equal(app.needsTimingRefresh(), false);
+    // A pending reply that never writes task_complete clears syncing automatically at 30s expiry.
+    row.setAttribute('data-app-action-sidebar-thread-id', 'stalled');
+    app.setTurns({ stalled:{ completed:Date.now() - 60000, duration:2000, speed:6 } });
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(1000);
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    assert.equal(updates.at(-1).syncing, true);
+    // Reaching the 30s expiry timer clears syncing without manual interaction.
+    t.mock.timers.tick(30000);
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(updates.at(-1).syncing, false);
+    assert.ok(closed >= 1);
+  } finally { app.dispose(); }
+});
+
+test('composer timer resolves real session id from data-sidebar-archive-thread-id on client-new-thread rows', t => {
+  const { doc, view } = composerEnv(t);
+  t.mock.method(globalThis, 'getComputedStyle', () => ({ borderRadius: '24px', position: 'static' }));
+  const root = doc.createElement('div');
+  root.setAttribute('data-codex-composer-root', '');
+  const input = doc.createElement('div');
+  input.setAttribute('data-codex-composer', 'true');
+  root.append(input);
+  const row = doc.createElement('div');
+  row.setAttribute('data-app-action-sidebar-thread-row', '');
+  row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+  row.setAttribute('data-app-action-sidebar-thread-id', 'local:client-new-thread:b7947a0d-bcc3-4f20-a947-ff97625cefdb');
+  const spinner = doc.createElement('span');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Working');
+  doc.body.append(row, root);
+  const realId = '01a2b2e9-5685-7182-9bd9-17de305ec758';
+  const updates = [];
+  const panel = {
+    stats: () => undefined,
+    update(id, speed, active, syncing) { updates.push({ id, speed, active, syncing }); },
+    close() {}, dispose() {}
+  };
+  let refreshSignals = 0;
+  const app = installAppearance(view, '', {}, () => ({ update() {}, dispose() {} }),
+    null, null, '', null, {}, null, null, false, {}, () => panel, () => { refreshSignals++; });
+  app.attach();
+  try {
+    t.mock.timers.enable({ apis:['Date','setInterval','setTimeout'], now:Date.now() });
+    // New thread starts with provisional client-new-thread id before archive id appears.
+    row.append(spinner);
+    app.sync();
+    t.mock.timers.tick(1500);
+    // Archive id appears mid-turn; elapsed timer keeps running and switches to real session id.
+    row.setAttribute('data-sidebar-archive-thread-id', realId);
+    app.sync();
+    const [badge] = root.children;
+    const badgeText = () => badge.children.map(node => node.textContent).join('');
+    assert.equal(badgeText(), ' · 1 s');
+    assert.equal(updates.at(-1).id, realId);
+    t.mock.timers.tick(500);
+    spinner.remove();
+    app.sync();
+    assert.equal(refreshSignals, 1);
+    assert.equal(app.needsTimingRefresh(), true);
+    app.setTurns({ [realId]: { completed: Date.now(), duration: 2000, speed: 2.6 } });
+    app.sync();
+    assert.equal(badgeText(), '≈2.6 tok/s · 总 2.00 s');
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(updates.at(-1).syncing, false);
+
+    // Also handle archive id arriving only after the turn finishes.
+    const row2 = doc.createElement('div');
+    row2.setAttribute('data-app-action-sidebar-thread-row', '');
+    row2.setAttribute('data-app-action-sidebar-thread-active', 'true');
+    row2.setAttribute('data-app-action-sidebar-thread-id', 'local:client-new-thread:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    row.setAttribute('data-app-action-sidebar-thread-active', 'false');
+    doc.body.append(row2);
+    const realId2 = '01a2b2e9-9999-7182-9bd9-17de305ec758';
+    row2.append(spinner);
+    app.sync();
+    t.mock.timers.tick(1000);
+    spinner.remove();
+    app.sync();
+    assert.equal(app.needsTimingRefresh(), true);
+    app.setTurns({ [realId2]: { completed: Date.now(), duration: 1000, speed: 4.5 } });
+    row2.setAttribute('data-sidebar-archive-thread-id', realId2);
+    app.sync();
+    assert.equal(badgeText(), '≈4.5 tok/s · 总 1.00 s');
+    assert.equal(app.needsTimingRefresh(), false);
+    assert.equal(updates.at(-1).syncing, false);
   } finally { app.dispose(); }
 });
