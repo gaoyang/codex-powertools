@@ -103,7 +103,6 @@ export const MESSAGES = {
     'turn.modelTime': '模型用时（估算）',
     'turn.toolTime': '工具用时',
     'turn.output': '输出',
-    'turn.estimate': '每次回复或调用工具前自动更新为最近有效请求的速度。点击查看会话统计。',
     'turn.hint': '≈ 表示按单次请求估算的生成速度，优先使用生成时间戳。首 Token 延迟和总耗时按整轮统计。',
 
     'requests.sectionAria': '请求记录',
@@ -388,7 +387,6 @@ export const MESSAGES = {
     'turn.modelTime': 'Est. model time',
     'turn.toolTime': 'Tool time',
     'turn.output': 'Output',
-    'turn.estimate': 'Updates to the latest valid request speed after each reply and before tool calls. Click for thread statistics.',
     'turn.hint': '≈ indicates estimated request speed, using generation timestamps when available. TTFT and total time cover the entire turn.',
 
     'requests.sectionAria': 'Request logs',

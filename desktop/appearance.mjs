@@ -841,9 +841,7 @@ export function installAppearance(view, css, limit, mountComposer, createProgram
     const syncing = awaitingReport();
     const description = tr('turn.stats', '会话统计') + (label ? ' · ' + tr('turn.last', '最近请求速度') + ' ' + label : '');
     if (rate.getAttribute('aria-label') !== description) rate.setAttribute('aria-label', description);
-    const hint = hasRate ? tr('turn.estimate', '每次回复或调用工具前自动更新为最近有效请求的速度。点击查看会话统计。')
-      : syncing ? tr('turn.syncing', '正在同步统计…') : description;
-    if (rate.title !== hint) rate.title = hint;
+    if (rate.title) rate.removeAttribute('title');
     panel?.update(timingId, speed, Boolean(live), syncing);
   }
   function tick() {

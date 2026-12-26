@@ -1520,6 +1520,7 @@ test('composer timer follows the active thread and replaces elapsed time with co
     assert.equal(app.needsTimingRefresh(), false);
     assert.equal(badgeText(), '≈23.5 tok/s · 总 66.00 s');
     assert.equal(rate.getAttribute('data-pt-level'), 'low');
+    assert.equal(rate.title ?? '', '');
     row.setAttribute('data-app-action-sidebar-thread-id', 'b');
     app.sync();
     assert.equal(badge.isConnected, false);
@@ -1644,7 +1645,7 @@ test('composer timer nudges snapshot refresh on late token usage, refreshes back
     assert.equal(refreshSignals, 1);
     assert.equal(rate.hidden, false);
     assert.equal(rate.textContent, '');
-    assert.equal(rate.title, '正在同步统计…');
+    assert.equal(rate.title ?? '', '');
     assert.equal(updates.at(-1).syncing, true);
     // Late tokenUsage nudges a fresh snapshot pull without fabricating a frontend rate.
     t.mock.timers.tick(200);

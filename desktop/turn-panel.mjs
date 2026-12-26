@@ -9,11 +9,17 @@ export function installTurnPanel(button, i18n, getStats, compact) {
   view.innerHTML = `
     <style>
       article {
-        --ink:light-dark(#212228,#f0f1f4);--dim:light-dark(#656771,#a6a8b0);
-        --line:light-dark(#e4e5ea,#303139);--blue:light-dark(#2464df,#659aff);--green:light-dark(#148366,#72ce9e);
+        color-scheme:inherit;
+        --ink:var(--color-text-primary,var(--color-token-text-primary,light-dark(#212228,#f0f1f4)));
+        --dim:var(--color-text-secondary,var(--color-token-text-secondary,light-dark(#656771,#a6a8b0)));
+        --line:var(--menu-separator-background-color,var(--color-border,var(--color-token-border,light-dark(#e4e5ea,rgba(255,255,255,.084)))));
+        --surface:var(--color-surface-elevated-secondary,var(--color-token-dropdown-background,light-dark(#fff,#2d2d2d)));
+        --blue:light-dark(#2464df,#659aff);--green:light-dark(#148366,#72ce9e);
         box-sizing:border-box;width:min(314px,calc(100vw - 20px));max-height:calc(100vh - 20px);
-        overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--line);border-radius:16px;
-        color:var(--ink);--surface:light-dark(#fff,#17181d);background:var(--surface);box-shadow:0 8px 34px #0002,0 2px 6px #0001;
+        overflow:auto;overscroll-behavior:contain;padding:16px;border:0;border-radius:var(--menu-radius,16px);
+        color:var(--ink);background:var(--menu-background-color,var(--surface));
+        backdrop-filter:var(--menu-backdrop-filter,none);
+        box-shadow:var(--menu-box-shadow,var(--shadow-dropdown-overlay,0 0 0 1px var(--line),0 8px 16px -4px #0003));
         font:13px/1.45 system-ui;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag
       }
       header,section,footer,figcaption {display:flex;align-items:center;justify-content:space-between;gap:8px}
